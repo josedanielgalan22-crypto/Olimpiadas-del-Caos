@@ -1,8 +1,11 @@
-import type { AnimationStep } from "@olimpiadas/shared";
-import { raceIsOver, resolveMove, type RaceState } from "./board.js";
+import type { ActivePowerPrompt } from "@olimpiadas/shared";
+import { isActive, raceIsOver, type RaceState } from "./board.js";
+import type { TurnFrame } from "./powerContext.js";
+import { readDecision, type PowerDecision } from "./powerPrompt.js";
+import { PowerRuntime, definition, type TurnStep } from "./powerRuntime.js";
 import { rollDie, type RngProvider } from "./rng.js";
 
-export type TurnStep = Omit<AnimationStep, "stepId">;
+export type { PowerDecision, TurnStep };
 
 export interface TurnResult {
   race: RaceState;
@@ -10,65 +13,217 @@ export interface TurnResult {
   bonusPoints: number;
   skipped: string[];
   steps: TurnStep[];
+  pendingPrompt: ActivePowerPrompt | null;
 }
 
-function advanceTurn(race: RaceState, skipped: string[]): RaceState {
-  const { runners } = race;
-  let index = runners.findIndex(r => r.playerId === race.activePlayerId);
-  // ON_TURN_START se resuelve antes de pedir el dado al siguiente jugador.
-  do {
-    index = (index + 1) % runners.length;
-    const runner = runners[index]!;
-    if (runner.finished) continue;
-    if (!runner.isTripped) return { ...race, activePlayerId: runner.playerId };
-    runner.isTripped = false;
-    skipped.push(runner.playerId);
-  } while (true);
+function frame(race: RaceState, stage: TurnFrame["stage"]): TurnFrame {
+  const { activePlayerId, isExtraTurn, raceNumber, lastGlobalBaseRoll, lastGlobalFinalMove } = race;
+  const start = race.runners.find(r => r.playerId === activePlayerId)!.position;
+  return {
+    activePlayerId, isExtraTurn, raceNumber, lastGlobalBaseRoll, lastGlobalFinalMove,
+    startingGaps: race.runners.filter(isActive).map(r => r.position - start),
+    stage, calls: [], rollRequested: false, baseRoll: null, calculatedMove: 0,
+    isReactiveMove: false, ignoreModifiers: false, skipRoll: false, tileTriggersThisTurn: 0,
+    dice: [], stopped: false, stolen: false, ignoreTile: false,
+  };
 }
 
-export function resolveTurn(race: RaceState, rng: RngProvider): TurnResult {
-  if (raceIsOver(race)) throw new Error("La carrera ya ha terminado");
-  const actor = race.runners.find(r => r.playerId === race.activePlayerId);
-  if (!actor || actor.finished) throw new Error("Corredor activo inválido");
+function advance(runtime: PowerRuntime) {
+  const { race, turn } = runtime;
+  race.lastGlobalBaseRoll = turn.baseRoll;
+  race.lastGlobalFinalMove = turn.calculatedMove;
+  if (!race.isExtraTurn) race.regularTurnIndex = race.runners.indexOf(runtime.actor);
+  race.extraTurnQueue = race.extraTurnQueue.filter(id => isActive(runtime.runner(id)));
+  const extra = race.extraTurnQueue.shift();
+  race.isExtraTurn = extra !== undefined;
+  if (extra !== undefined) {
+    race.activePlayerId = extra;
+  } else {
+    do {
+      race.regularTurnIndex = (race.regularTurnIndex + 1) % race.runners.length;
+    } while (!isActive(race.runners[race.regularTurnIndex]!));
+    race.activePlayerId = race.runners[race.regularTurnIndex]!.playerId;
+  }
+  race.turn = frame(race, "ON_TURN_START");
+}
+
+function modifyRoll(runtime: PowerRuntime) {
+  const { active, turn, actor } = runtime;
+  const owners = active.filter(r => {
+    const { scope } = definition(r);
+    return scope === "ALL" || (r === actor ? scope === "SELF" : scope === "OTHERS");
+  });
+  // Las sustituciones se resuelven antes de multiplicar, sumar y aplicar mínimos.
+  for (const call of runtime.calls("MODIFY_ROLL", owners)) {
+    const priority = definition(runtime.runner(call.ownerId)).priority;
+    if (turn.ignoreModifiers && (priority === 20 || priority === 30)) continue;
+    if (turn.stolen && priority < 40) continue;
+    runtime.invoke(call);
+  }
+  turn.calculatedMove = Math.max(0, turn.calculatedMove);
+}
+
+function move(runtime: PowerRuntime) {
+  const { active, actor, turn, race } = runtime;
+  const destination = actor.position + turn.calculatedMove;
+  const passed = active.filter(r => r.position > actor.position && r.position < destination)
+    .sort((a, b) => a.position - b.position || a.lastPositionSeq - b.lastPositionSeq);
+  for (const rival of passed) {
+    runtime.fire("ON_PASS_PLAYER", [rival, actor], rival);
+    if (turn.stopped || raceIsOver(race)) break;
+  }
+  if (!raceIsOver(race) && turn.calculatedMove > 0) {
+    runtime.move([{ playerId: actor.playerId, toTile: actor.position + turn.calculatedMove }]);
+  }
+}
+
+function shareTile(runtime: PowerRuntime) {
+  const { actor, active, turn } = runtime;
+  if (actor.position === 0 || !turn.calculatedMove) return;
+  const others = active.filter(r => r !== actor && r.position === actor.position)
+    .sort((a, b) => a.lastPositionSeq - b.lastPositionSeq);
+  if (!others.length) return;
+  // La Mofeta afecta a quien aterriza. La Garrapata puede adherirse en ambos sentidos.
+  const owners = active.filter(r => others.includes(r) || (r === actor && definition(r).scope === "SELF"));
+  turn.calls = runtime.calls("ON_SHARE_TILE", owners)
+    .map(call => ({ ...call, targetId: call.ownerId === actor.playerId ? others[0]!.playerId : actor.playerId }));
+}
+
+function closeRace(runtime: PowerRuntime) {
+  const { race, active } = runtime;
+  const arrived = race.runners.filter(r => r.finished).length;
+  if (arrived < 2 && active.length === 1) {
+    active[0]!.finished = true;
+    active[0]!.finishRank = arrived + 1;
+  }
+  runtime.fire("ON_RACE_END", race.runners.filter(r => !r.isEliminated));
+  race.extraTurnQueue = [];
+  race.turn = null;
+}
+
+function run(
+  previous: RaceState, rng: RngProvider, nowMs: number, input: "START" | "ROLL" | PowerDecision,
+): TurnResult {
+  if (raceIsOver(previous)) throw new Error("La carrera ya ha terminado");
+  const race = structuredClone(previous);
+  const runtime = new PowerRuntime(race, rng, nowMs);
+  if (!isActive(runtime.actor)) throw new Error("Corredor activo inválido");
+  if (typeof input === "object") {
+    runtime.decision = readDecision(race, input, rng, nowMs);
+    race.pendingPrompt = null;
+  } else {
+    if (race.pendingPrompt) throw new Error("Hay una decisión de poder pendiente");
+    if (input === "START" && race.turn) throw new Error("La carrera ya está iniciada");
+    race.turn ??= frame(race, "ON_RACE_START");
+    race.turn.rollRequested = input === "ROLL";
+  }
   const skipped: string[] = [];
-  if (actor.isTripped) {
-    const runners = race.runners.map(r => ({ ...r, isTripped: r === actor ? false : r.isTripped }));
-    skipped.push(actor.playerId);
-    return {
-      race: advanceTurn({ ...race, runners }, skipped),
-      baseRoll: null, bonusPoints: 0, skipped, steps: [],
-    };
-  }
-
-  // Sin poderes, PRE_ROLL y MODIFY_ROLL conservan el valor del dado.
-  const baseRoll = rollDie(rng);
-  const move = resolveMove(race, baseRoll);
-  const { triggeredTile: tile, bonusPoints } = move;
-  const landed = move.race.runners.find(r => r.playerId === actor.playerId)!;
-  const steps: TurnStep[] = [];
-  const actorPlayerId = actor.playerId;
-  function step(kind: TurnStep["kind"], message: string, data: Partial<TurnStep> = {}) {
-    steps.push({ kind, actorPlayerId, toastText: message, feedText: message, ...data });
-  }
-
-  step("DICE_ROLLED", `Dado: ${baseRoll}`, { diceValues: [baseRoll] });
-  step("RUNNER_MOVED", `Avance de ${baseRoll}`, { fromTile: actor.position, toTile: tile?.index ?? landed.position });
-  if (tile) {
-    step("TILE_TRIGGERED", tile.type, { fromTile: tile.index, toTile: landed.position });
-    if (tile.type === "TRIP") step("RUNNER_TRIPPED", "Tropiezo");
-    if (bonusPoints) step("POINTS_AWARDED", "+1 punto", { deltaPoints: bonusPoints });
-    if (tile.type === "SWAP") {
-      const other = move.race.runners.find((r, i) => r.playerId !== actorPlayerId &&
-        r.position !== race.runners[i]!.position);
-      if (other) step("RUNNER_MOVED", "Intercambio", {
-        actorPlayerId: other.playerId, fromTile: landed.position, toTile: other.position,
-      });
+  let baseRoll: number | null = null;
+  // Cada punto de espera conserva la fase y las invocaciones aún sin resolver.
+  pipeline: while (!raceIsOver(race)) {
+    const { turn, actor } = runtime;
+    if (turn.calls.length) {
+      runtime.invoke(turn.calls[0]!);
+      if (race.pendingPrompt) break;
+      turn.calls.shift();
+      runtime.decision = undefined;
+      delete turn.defaultAction;
+      continue;
     }
-    if (tile.index !== landed.position) {
-      step("RUNNER_MOVED", `Casilla ${landed.position}`, { fromTile: tile.index, toTile: landed.position });
+    const others = runtime.active.filter(r => r !== actor);
+    switch (turn.stage) {
+      case "ON_RACE_START":
+        turn.stage = "ON_TURN_START";
+        turn.calls = runtime.calls("ON_RACE_START", runtime.active);
+        break;
+      case "ON_TURN_START":
+        for (const key of Object.keys(actor.powerCooldowns)) {
+          actor.powerCooldowns[key] = Math.max(0, actor.powerCooldowns[key]! - 1);
+        }
+        if (actor.isTripped && !definition(actor).params.immuneToTrip) {
+          actor.isTripped = false;
+          skipped.push(actor.playerId);
+          turn.stage = "END";
+        } else {
+          turn.stage = "PRE_ROLL";
+          turn.calls = runtime.calls("ON_TURN_START", [actor]);
+        }
+        break;
+      case "PRE_ROLL":
+        if (turn.skipRoll) {
+          skipped.push(actor.playerId);
+          turn.stage = "END";
+          break;
+        }
+        turn.stage = "ROLL";
+        turn.calls = runtime.calls("PRE_ROLL", [actor]);
+        break;
+      case "ROLL": {
+        if (!turn.skipRoll && !turn.rollRequested) break pipeline;
+        const rollIndex = runtime.steps.length;
+        if (!turn.skipRoll) {
+          turn.baseRoll = rollDie(rng);
+          turn.calculatedMove = turn.baseRoll;
+          turn.dice.push(turn.baseRoll);
+        }
+        runtime.fire("ROLL", [actor]);
+        if (turn.baseRoll !== null) {
+          baseRoll = turn.baseRoll;
+          // ROLL puede completar un segundo dado. El resultado precede a sus efectos.
+          const text = `Dado: ${turn.dice.join(", ")}`;
+          runtime.steps.splice(rollIndex, 0, {
+            kind: "DICE_ROLLED", actorPlayerId: actor.playerId, athleteId: actor.athleteId,
+            diceValues: [...turn.dice], toastText: text, feedText: `${definition(actor).name} · ${text}`,
+          });
+          runtime.fire("ON_OTHER_ROLL", others, actor);
+          if (turn.stolen) turn.calculatedMove = 0;
+        }
+        turn.stage = "POST_ROLL";
+        break;
+      }
+      case "POST_ROLL":
+        turn.stage = "MODIFY_ROLL";
+        turn.calls = runtime.calls("POST_ROLL", [actor]);
+        break;
+      case "MODIFY_ROLL":
+        modifyRoll(runtime);
+        turn.stage = "MOVE";
+        break;
+      case "MOVE":
+        move(runtime);
+        turn.stage = actor.finished ? "END" : "ON_SHARE_TILE";
+        break;
+      case "ON_SHARE_TILE":
+        turn.stage = "ON_LAND";
+        shareTile(runtime);
+        break;
+      case "ON_LAND":
+        runtime.fire("ON_LAND", [actor]);
+        if (turn.calculatedMove > 0) runtime.land();
+        turn.stage = "END";
+        break;
+      case "END":
+        runtime.fire("ON_OTHER_TURN_END", others, actor);
+        if (!raceIsOver(race)) advance(runtime);
+        break;
     }
   }
+  if (raceIsOver(race)) closeRace(runtime);
+  const index = previous.runners.findIndex(r => r.playerId === previous.activePlayerId);
+  return {
+    race, baseRoll, skipped, steps: runtime.steps, pendingPrompt: race.pendingPrompt,
+    bonusPoints: race.runners[index]!.bonusPoints - previous.runners[index]!.bonusPoints,
+  };
+}
 
-  const next = raceIsOver(move.race) ? move.race : advanceTurn(move.race, skipped);
-  return { race: next, baseRoll, bonusPoints, skipped, steps };
+export function startRace(race: RaceState, rng: RngProvider, nowMs = 0): TurnResult {
+  return run(race, rng, nowMs, "START");
+}
+
+export function resolveTurn(race: RaceState, rng: RngProvider, nowMs = 0): TurnResult {
+  return run(race, rng, nowMs, "ROLL");
+}
+
+export function resumePower(race: RaceState, action: PowerDecision, rng: RngProvider, nowMs = 0): TurnResult {
+  return run(race, rng, nowMs, action);
 }

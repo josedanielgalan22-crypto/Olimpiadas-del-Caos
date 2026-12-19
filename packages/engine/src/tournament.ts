@@ -1,11 +1,13 @@
 import {
-  tournamentConfig, uiTheme, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
+  tournamentConfig, uiTheme, type ActivePowerPrompt, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
 } from "@olimpiadas/shared";
 import { createRace, raceIsOver, raceStandings, type RaceState } from "./board.js";
 import { pendingRollers, rollOrder, startDiceOrder, type DiceOrderState, type RollRound } from "./diceOrder.js";
 import { activePicker, createDraft, pickAthlete, type DraftState } from "./draft.js";
 import { choose, type RngProvider } from "./rng.js";
-import { resolveTurn, type TurnStep } from "./turnPipeline.js";
+import {
+  resolveTurn, resumePower, startRace, type PowerDecision, type TurnResult, type TurnStep,
+} from "./turnPipeline.js";
 
 export interface TournamentPlayer {
   playerId: string;
@@ -49,6 +51,7 @@ type Stage =
 export type TournamentState = TournamentData & Stage;
 
 export type TournamentAction =
+  | PowerDecision
   | { type: "START_MATCH" | "ROLL_ORDER_DICE" | "SKIP_DRAFT_REVEAL" | "ROLL_TURN_DICE"; playerId: string }
   | { type: "CONFIRM_DRAFT_PICK" | "SELECT_RACE_ATHLETE"; playerId: string; athleteId: AthleteId }
   | { type: "ORDER_ROLL_TIMEOUT" | "NEXT_REVEAL_CARD" | "DRAFT_PICK_TIMEOUT" | "LINEUP_TIMEOUT"
@@ -63,7 +66,7 @@ export interface Transition {
   state: TournamentState;
   serverEvents: EngineEvent[];
   animationSteps: AnimationStep[];
-  pendingPrompt: null;
+  pendingPrompt: ActivePowerPrompt | null;
 }
 
 export function createTournament(playerIds: readonly string[], hostId = playerIds[0]): TournamentState {
@@ -82,6 +85,14 @@ export function createTournament(playerIds: readonly string[], hostId = playerId
 
 // Las selecciones privadas y los dados de una ronda incompleta nunca salen en la vista pública.
 export function playerView(state: TournamentState, playerId: string) {
+  if (state.phase === "RACE_ACTIVE") {
+    const { turn, pendingPrompt, runners, ...race } = state.race;
+    return { ...state, race: {
+      ...race, runners: runners.map(({ powerMemory, ...runner }) => runner),
+      pendingPrompt: pendingPrompt?.targetPlayerId === playerId ? pendingPrompt : null,
+      decidingPlayerId: pendingPrompt?.targetPlayerId ?? null,
+    } };
+  }
   if (state.phase === "RACE_LINEUP_SELECT") {
     const { selections, ...visible } = state;
     const selection = Object.hasOwn(selections, playerId) ? selections[playerId] : undefined;
@@ -114,6 +125,11 @@ export function pendingAction(state: TournamentState) {
     return { type: "LINEUP_TIMEOUT", playerIds, timeoutSeconds: timeouts.lineupSelect } as const;
   }
   if (state.phase === "RACE_ACTIVE") {
+    const prompt = state.race.pendingPrompt;
+    if (prompt) return {
+      type: "POWER_DECISION_TIMEOUT", promptId: prompt.promptId,
+      playerIds: [prompt.targetPlayerId], timeoutSeconds: timeouts.powerDecision,
+    } as const;
     return { type: "TURN_ROLL_TIMEOUT", playerIds: [state.race.activePlayerId], timeoutSeconds: timeouts.diceRoll } as const;
   }
   return null;
@@ -166,7 +182,7 @@ function finishRace(data: TournamentData, race: RaceState, steps: TurnStep[]): S
   return { phase: "RACE_RESULTS", dice: final ? startDiceOrder(podiumGroups(data.players)) : null };
 }
 
-export function transition(state: TournamentState, action: TournamentAction, rng: RngProvider): Transition {
+export function transition(state: TournamentState, action: TournamentAction, rng: RngProvider, nowMs = 0): Transition {
   const { hostId, players, orderHistory, raceResults, stepSequence } = state;
   const data: TournamentData = { hostId, players, orderHistory, raceResults, stepSequence };
   const serverEvents: EngineEvent[] = [];
@@ -174,7 +190,29 @@ export function transition(state: TournamentState, action: TournamentAction, rng
   const playerIds = players.map(p => p.playerId);
   function done(next: Stage): Transition {
     const animationSteps = steps.map(step => ({ ...step, stepId: String(++data.stepSequence) }));
-    return { state: { ...data, ...next }, serverEvents, animationSteps, pendingPrompt: null };
+    const pendingPrompt = next.phase === "RACE_ACTIVE" ? next.race.pendingPrompt : null;
+    if (animationSteps.length) serverEvents.push({ type: "ANIMATION_BATCH", steps: animationSteps });
+    if (pendingPrompt) serverEvents.push({ type: "POWER_DECISION_PROMPT", prompt: pendingPrompt });
+    return { state: { ...data, ...next }, serverEvents, animationSteps, pendingPrompt };
+  }
+
+  function applyTurn(before: RaceState, result: TurnResult): Transition {
+    const { race, baseRoll, skipped } = result;
+    if (baseRoll !== null) {
+      serverEvents.push({
+        type: "TURN_ROLLED", playerId: before.activePlayerId, baseRoll, autoRolled: action.type === "TURN_ROLL_TIMEOUT",
+      });
+    }
+    for (const playerId of skipped) serverEvents.push({ type: "TURN_SKIPPED", playerId });
+    steps.push(...result.steps);
+    // Los poderes también pueden puntuar fuera de turno o en mitad de una decisión.
+    data.players = data.players.map(p => {
+      const index = before.runners.findIndex(r => r.playerId === p.playerId);
+      const delta = race.runners[index]!.bonusPoints - before.runners[index]!.bonusPoints;
+      return delta ? { ...p, totalPoints: p.totalPoints + delta } : p;
+    });
+    if (raceIsOver(race)) return done(finishRace(data, race, steps));
+    return done({ phase: "RACE_ACTIVE", race });
   }
 
   switch (action.type) {
@@ -257,11 +295,16 @@ export function transition(state: TournamentState, action: TournamentAction, rng
         return done({ phase: state.phase, turnOrder: state.turnOrder, selections });
       }
       const { boardId, raceNumber } = tournamentConfig.races[raceResults.length]!;
-      const race = createRace(boardId, state.turnOrder, selections);
+      const race = createRace(boardId, state.turnOrder, selections, raceNumber);
       data.players = players.map(p => ({ ...p, usedAthleteIds: [...p.usedAthleteIds, selections[p.playerId]!] }));
       serverEvents.push({ type: "RACE_LINEUP_REVEALED", raceNumber, assignments: selections });
-      return done({ phase: "RACE_ACTIVE", race });
+      return applyTurn(race, startRace(race, rng, nowMs));
     }
+
+    case "SUBMIT_POWER_DECISION":
+    case "POWER_DECISION_TIMEOUT":
+      if (state.phase !== "RACE_ACTIVE") break;
+      return applyTurn(state.race, resumePower(state.race, action, rng, nowMs));
 
     case "ROLL_TURN_DICE":
     case "TURN_ROLL_TIMEOUT": {
@@ -270,17 +313,7 @@ export function transition(state: TournamentState, action: TournamentAction, rng
       if (action.type === "ROLL_TURN_DICE" && action.playerId !== playerId) {
         throw new Error("No es el turno de este jugador");
       }
-      const { race, baseRoll, skipped, bonusPoints, steps: turnSteps } = resolveTurn(state.race, rng);
-      if (baseRoll !== null) {
-        serverEvents.push({ type: "TURN_ROLLED", playerId, baseRoll, autoRolled: action.type === "TURN_ROLL_TIMEOUT" });
-      }
-      for (const id of skipped) serverEvents.push({ type: "TURN_SKIPPED", playerId: id });
-      steps.push(...turnSteps);
-      if (bonusPoints) {
-        data.players = players.map(p => p.playerId === playerId ? { ...p, totalPoints: p.totalPoints + bonusPoints } : p);
-      }
-      if (raceIsOver(race)) return done(finishRace(data, race, steps));
-      return done({ phase: "RACE_ACTIVE", race });
+      return applyTurn(state.race, resolveTurn(state.race, rng, nowMs));
     }
 
     case "ADVANCE_RESULTS": {

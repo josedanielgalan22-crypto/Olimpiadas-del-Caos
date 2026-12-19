@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
+import type { AthleteId } from "@olimpiadas/shared";
 import {
   activePicker, createDraft, createTournament, pendingAction, pickAthlete, playerView, podiumGroups,
   transition, type TournamentPlayer, type TournamentState,
 } from "../src/index.js";
-import { atPhase, minimum, sequence, twoPlayerLineup } from "./helpers.js";
+import { atPhase, minimum, poolDraws, sequence, twoPlayerLineup } from "./helpers.js";
 
 test.each([[], ["a"], ["a", "a"], ["a", "b", "c", "d", "e", "f", "g"]].map(ids => ({ ids })))(
   "rechaza una lista inválida de participantes $ids", ({ ids }) => {
@@ -103,8 +104,10 @@ test("blind pick privado hasta la revelación, el timeout de 20 s conserva las e
 test("torneo completo con órdenes independientes, cuatro alineaciones, inversión y puntos progresivos", () => {
   const ids = ["a", "b", "c", "d"];
   let state = transition(createTournament(ids), { type: "START_MATCH", playerId: "a" }, sequence()).state;
-  for (const rolls of [[1, 2, 3, 4], [2, 4, 1, 3]]) {
-    state = transition(state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(...rolls, ...Array(8).fill(0))).state;
+  const first: AthleteId[] = ["ath_15", "ath_06", "ath_05", "ath_16", "ath_18", "ath_17", "ath_14", "ath_31"];
+  const second: AthleteId[] = ["ath_24", "ath_25", "ath_26", "ath_27", "ath_28", "ath_29", "ath_33", "ath_34"];
+  for (const rolls of [[1, 2, 3, 4, ...poolDraws(first)], [2, 4, 1, 3, ...poolDraws(second, first)]]) {
+    state = transition(state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(...rolls)).state;
     state = transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence()).state;
     for (let pick = 0; pick < 8; pick++) state = transition(state, { type: "DRAFT_PICK_TIMEOUT" }, minimum).state;
   }
@@ -129,9 +132,9 @@ test("torneo completo con órdenes independientes, cuatro alineaciones, inversi�
     expect(race.boardId).toBe(i % 2 === 0 ? "board_normal" : "board_chaos");
     expect(race.runners.map(r => r.playerId)).toEqual(order);
     expect(race.moveSequenceCounter).toBe(0);
-    // Mismo recorrido para todos sin casillas especiales. El tercero y cuarto empatan en 28.
-    for (const roll of [5, 5, 5, 4, 3, 6, 2]) {
-      for (const playerId of roll === 2 ? order.slice(0, 2) : order) {
+    // Mismo recorrido para todos sin casillas especiales. El tercero y cuarto empatan en 26.
+    for (const [round, roll] of [5, 5, 5, 4, 3, 4, 4].entries()) {
+      for (const playerId of round === 6 ? order.slice(0, 2) : order) {
         const turn = transition(state, { type: "ROLL_TURN_DICE", playerId }, sequence(roll));
         for (const step of turn.animationSteps) expect(step.stepId).toBe(String(++stepId));
         expect(turn.pendingPrompt).toBeNull();
