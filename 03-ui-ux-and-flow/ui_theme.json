@@ -1,0 +1,177 @@
+{
+  "version": "1.0.0",
+  "sessionTimeoutsSeconds": {
+    "diceRoll": 10,
+    "draftPick": 25,
+    "lineupSelect": 20,
+    "powerDecision": 10,
+    "afkWarning": 45,
+    "afkKick": 60
+  },
+  "animationTimingsMs": {
+    "cardZoomOpen": 220,
+    "diceRollSpin": 700,
+    "stepMovePerTile": 140,
+    "powerFxDuration": 550,
+    "toastDuration": 1800,
+    "tileEffectPause": 450,
+    "revealDelayAfterTts": 400
+  },
+  "ttsConfig": {
+    "lang": "es-ES",
+    "rate": 1.25,
+    "pitch": 1.0,
+    "fallbackDurationMsIfMuted": 2200
+  },
+  "archetypes": {
+    "SPEED":    { "label": "Velocista",   "color": "#2563EB", "bg": "#DBEAFE", "icon": "⚡" },
+    "GAMBLE":   { "label": "Apostador",   "color": "#9333EA", "bg": "#F3E8FF", "icon": "🎲" },
+    "SABOTAGE": { "label": "Saboteador",  "color": "#DC2626", "bg": "#FEE2E2", "icon": "💥" },
+    "TACTICAL": { "label": "Táctico",     "color": "#059669", "bg": "#D1FAE5", "icon": "🧠" },
+    "REACTION": { "label": "Oportunista", "color": "#EA580C", "bg": "#FFEDD5", "icon": "👀" },
+    "SCORER":   { "label": "Puntuador",   "color": "#CA8A04", "bg": "#FEF9C3", "icon": "🏆" }
+  },
+  "tiles": {
+    "START": {
+      "label": "SALIDA",
+      "icon": "🚩",
+      "bgColor": "#334155",
+      "borderColor": "#0F172A",
+      "textColor": "#FFFFFF",
+      "tooltip": "Casilla de salida (zona segura, inmune a eliminaciones)."
+    },
+    "NORMAL": {
+      "label": "",
+      "icon": "",
+      "bgColor": "#F1F5F9",
+      "borderColor": "#CBD5E1",
+      "textColor": "#334155",
+      "tooltip": "Casilla normal sin efecto."
+    },
+    "FINISH": {
+      "label": "META",
+      "icon": "🏁",
+      "bgColor": "#1E293B",
+      "borderColor": "#EAB308",
+      "textColor": "#FACC15",
+      "tooltip": "Meta (casilla 30). La carrera termina cuando 2 corredores llegan aquí."
+    },
+    "BOOST": {
+      "label": "+2",
+      "icon": "⚡",
+      "bgColor": "#22C55E",
+      "borderColor": "#15803D",
+      "textColor": "#FFFFFF",
+      "tooltip": "Impulso: avanzas +2 casillas adicionales al instante."
+    },
+    "BACK": {
+      "label": "-2",
+      "icon": "↩️",
+      "bgColor": "#EF4444",
+      "borderColor": "#B91C1C",
+      "textColor": "#FFFFFF",
+      "tooltip": "Retroceso: vuelves 2 casillas hacia atrás."
+    },
+    "TRIP": {
+      "label": "TROPIEZO",
+      "icon": "🍌",
+      "bgColor": "#F59E0B",
+      "borderColor": "#B45309",
+      "textColor": "#1F2937",
+      "tooltip": "Tropiezo: pierdes tu siguiente turno levantándote."
+    },
+    "BONUS_PT": {
+      "label": "+1 PT",
+      "icon": "⭐",
+      "bgColor": "#EAB308",
+      "borderColor": "#A16207",
+      "textColor": "#1F2937",
+      "tooltip": "Punto extra: sumas +1 punto al marcador global del torneo."
+    },
+    "SWAP": {
+      "label": "SWAP",
+      "icon": "⇄",
+      "bgColor": "#06B6D4",
+      "borderColor": "#0E7490",
+      "textColor": "#FFFFFF",
+      "tooltip": "Intercambio: cambias tu posición con el corredor justo delante de ti."
+    },
+    "RESET_START": {
+      "label": "INICIO",
+      "icon": "💣",
+      "bgColor": "#991B1B",
+      "borderColor": "#450A0A",
+      "textColor": "#FECACA",
+      "tooltip": "¡Trampa total! Te devuelve directamente a la casilla 0."
+    },
+    "WARP": {
+      "label": "→ 18",
+      "icon": "🌀",
+      "bgColor": "#9333EA",
+      "borderColor": "#581C87",
+      "textColor": "#FFFFFF",
+      "connectorStyle": "DOTTED_ARC_TO_TARGET",
+      "tooltip": "Atajo portal: teletransporte directo desde la casilla 12 hasta la 18."
+    }
+  },
+  "lobbyCosmetics": {
+    "avatars": [
+      { "id": "av_crown",   "label": "Corona",    "icon": "👑", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_rocket",  "label": "Cohete",    "icon": "🚀", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_fire",    "label": "Llama",     "icon": "🔥", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_star",    "label": "Estrella",  "icon": "🌟", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_ghost",   "label": "Fantasma",  "icon": "👻", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_alien",   "label": "Alienígena","icon": "👽", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_robot",   "label": "Robot",     "icon": "🤖", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "av_trophy",  "label": "Trofeo",    "icon": "🏅", "unlocked": true, "unlockSource": "DEFAULT" }
+    ],
+    "colors": [
+      { "id": "col_red",    "label": "Rojo",      "hex": "#EF4444", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_blue",   "label": "Azul",      "hex": "#3B82F6", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_green",  "label": "Verde",     "hex": "#10B981", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_amber",  "label": "Amarillo",  "hex": "#F59E0B", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_purple", "label": "Morado",    "hex": "#A855F7", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_pink",   "label": "Rosa",      "hex": "#EC4899", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_cyan",   "label": "Cian",      "hex": "#06B6D4", "unlocked": true, "unlockSource": "DEFAULT" },
+      { "id": "col_orange", "label": "Naranja",   "hex": "#F97316", "unlocked": true, "unlockSource": "DEFAULT" }
+    ]
+  },
+  "athleteVisuals": {
+    "ath_01": { "emoji": "🐆", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_01.png" },
+    "ath_02": { "emoji": "🦤", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_02.png" },
+    "ath_03": { "emoji": "🦘", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_03.png" },
+    "ath_04": { "emoji": "🐌", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_04.png" },
+    "ath_05": { "emoji": "🐇", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_05.png" },
+    "ath_06": { "emoji": "🦆", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_06.png" },
+    "ath_07": { "emoji": "👺", "primaryFx": "FX_GAMBLE_SPARK",   "assetPath": "/assets/athletes/ath_07.png" },
+    "ath_08": { "emoji": "🐙", "primaryFx": "FX_GAMBLE_SPARK",   "assetPath": "/assets/athletes/ath_08.png" },
+    "ath_09": { "emoji": "🐸", "primaryFx": "FX_GAMBLE_SPARK",   "assetPath": "/assets/athletes/ath_09.png" },
+    "ath_10": { "emoji": "🦝", "primaryFx": "FX_GAMBLE_SPARK",   "assetPath": "/assets/athletes/ath_10.png" },
+    "ath_11": { "emoji": "🦭", "primaryFx": "FX_GAMBLE_SPARK",   "assetPath": "/assets/athletes/ath_11.png" },
+    "ath_12": { "emoji": "🦉", "primaryFx": "FX_GAMBLE_SPARK",   "assetPath": "/assets/athletes/ath_12.png" },
+    "ath_13": { "emoji": "👾", "primaryFx": "FX_AURA_DEBUFF",    "assetPath": "/assets/athletes/ath_13.png" },
+    "ath_14": { "emoji": "🦔", "primaryFx": "FX_TRIP_STARS",     "assetPath": "/assets/athletes/ath_14.png" },
+    "ath_15": { "emoji": "🦨", "primaryFx": "FX_TRIP_STARS",     "assetPath": "/assets/athletes/ath_15.png" },
+    "ath_16": { "emoji": "🐂", "primaryFx": "FX_PUSH_BACK",      "assetPath": "/assets/athletes/ath_16.png" },
+    "ath_17": { "emoji": "🦀", "primaryFx": "FX_PUSH_BACK",      "assetPath": "/assets/athletes/ath_17.png" },
+    "ath_18": { "emoji": "🪼", "primaryFx": "FX_TRIP_STARS",     "assetPath": "/assets/athletes/ath_18.png" },
+    "ath_19": { "emoji": "🪲", "primaryFx": "FX_TETHER_PULL",    "assetPath": "/assets/athletes/ath_19.png" },
+    "ath_20": { "emoji": "👅", "primaryFx": "FX_TETHER_PULL",    "assetPath": "/assets/athletes/ath_20.png" },
+    "ath_21": { "emoji": "🎭", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_21.png" },
+    "ath_22": { "emoji": "🐦‍⬛", "primaryFx": "FX_SWAP_TELEPORT", "assetPath": "/assets/athletes/ath_22.png" },
+    "ath_23": { "emoji": "🐨", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_23.png" },
+    "ath_24": { "emoji": "🐜", "primaryFx": "FX_SHIELD_BLOCK",   "assetPath": "/assets/athletes/ath_24.png" },
+    "ath_25": { "emoji": "🐱", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_25.png" },
+    "ath_26": { "emoji": "🐦", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_26.png" },
+    "ath_27": { "emoji": "🦅", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_27.png" },
+    "ath_28": { "emoji": "🦜", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_28.png" },
+    "ath_29": { "emoji": "🐺", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_29.png" },
+    "ath_30": { "emoji": "🐶", "primaryFx": "FX_REACTION_PING",  "assetPath": "/assets/athletes/ath_30.png" },
+    "ath_31": { "emoji": "🦈", "primaryFx": "FX_CHOMP_AND_SCORE","assetPath": "/assets/athletes/ath_31.png" },
+    "ath_32": { "emoji": "🐢", "primaryFx": "FX_CHOMP_AND_SCORE","assetPath": "/assets/athletes/ath_32.png" },
+    "ath_33": { "emoji": "🦚", "primaryFx": "FX_CHOMP_AND_SCORE","assetPath": "/assets/athletes/ath_33.png" },
+    "ath_34": { "emoji": "🔥", "primaryFx": "FX_SPEED_BURST",    "assetPath": "/assets/athletes/ath_34.png" },
+    "ath_35": { "emoji": "🐹", "primaryFx": "FX_CHOMP_AND_SCORE","assetPath": "/assets/athletes/ath_35.png" },
+    "ath_36": { "emoji": "🐧", "primaryFx": "FX_CHOMP_AND_SCORE","assetPath": "/assets/athletes/ath_36.png" }
+  }
+}
