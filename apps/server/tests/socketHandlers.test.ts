@@ -1,0 +1,91 @@
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import type { ServerEvent } from "@olimpiadas/shared";
+import { io, type Socket } from "socket.io-client";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { createGameServer } from "../src/index.js";
+
+const create = { type: "CREATE_ROOM", playerName: "Ada", avatarId: "av_star", colorId: "col_red" };
+const clients: Socket[] = [];
+let server: ReturnType<typeof createGameServer>;
+let url: string;
+
+beforeEach(async () => {
+  server = createGameServer();
+  server.http.listen(0, "127.0.0.1");
+  await once(server.http, "listening");
+  url = "http://127.0.0.1:" + (server.http.address() as AddressInfo).port;
+});
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.disconnect();
+  await server.close();
+});
+
+function open(auth = {}) {
+  const events: ServerEvent[] = [];
+  const socket = io(url, { autoConnect: false, forceNew: true, reconnection: false, auth, transports: ["websocket"] });
+  clients.push(socket);
+  socket.on("event", event => events.push(event));
+  socket.connect();
+  return {
+    socket, events,
+    send: (cmd: unknown) => socket.timeout(1500).emitWithAck("command", cmd),
+    sync: () => events.filter(e => e.type === "ROOM_STATE_SYNC").at(-1)!,
+  };
+}
+
+it("sirve Express y rechaza comandos internos, cosméticos inválidos e identidad o dados falsificados", async () => {
+  expect(await (await fetch(url + "/health")).json()).toEqual({ ok: true });
+  const a = open();
+  expect(await a.send({ type: "START_MATCH" })).toEqual({ ok: false, code: "NO_SESSION" });
+  for (const cmd of [null, { ...create, avatarId: "falso" }, { ...create, playerName: "   " },
+    { type: "ORDER_ROLL_TIMEOUT" }, { type: "REMOVE_PLAYER", playerId: "otro" },
+    { ...create, type: "JOIN_ROOM", roomCode: "abcd" },
+    { type: "LEAVE_MATCH", playerId: "otro" }, { type: "ROLL_TURN_DICE", roll: 6 }]) {
+    expect(await a.send(cmd)).toEqual({ ok: false, code: "INVALID_COMMAND" });
+    expect(a.events.at(-1)).toMatchObject({ type: "ERROR_NOTICE", code: "INVALID_COMMAND" });
+  }
+  expect(await a.send(create)).toEqual({ ok: true });
+  expect(await a.send({ type: "START_MATCH" })).toMatchObject({ code: "NOT_ENOUGH_PLAYERS" });
+  const b = open();
+  expect(await b.send({ ...create, type: "JOIN_ROOM", roomCode: a.sync().roomCode, playerName: "Bea" })).toEqual({ ok: true });
+  expect(await b.send({ type: "START_MATCH" })).toMatchObject({ code: "HOST_ONLY" });
+  expect(await a.send({ type: "START_MATCH" })).toEqual({ ok: true });
+  expect(await b.send({ type: "ROLL_ORDER_DICE" })).toEqual({ ok: true });
+  expect(await b.send({ type: "ROLL_ORDER_DICE" })).toMatchObject({ code: "INVALID_ACTION" });
+  expect(b.sync().payload).not.toHaveProperty("game.dice.pendingRolls");
+  expect(await b.send({ type: "LEAVE_MATCH" })).toEqual({ ok: true });
+  expect(await a.send({ type: "PING_ALIVE" })).toEqual({ ok: true });
+  expect(a.sync().phase).toBe("MATCH_ABORTED");
+});
+
+it("entrega el token en privado y restaura la misma identidad mediante auth sin duplicar conexiones", async () => {
+  const a = open();
+  await a.send(create);
+  const { roomCode, payload } = a.sync();
+  const { selfId, sessionToken } = payload as { selfId: string; sessionToken: string };
+  expect(sessionToken).toMatch(/^[\w-]{43}$/);
+  const b = open();
+  await b.send({ ...create, type: "JOIN_ROOM", roomCode, playerName: "Bea" });
+  expect(JSON.stringify(b.events)).not.toContain(sessionToken);
+  const duplicate = open({ roomCode, sessionToken });
+  await new Promise<void>(resolve => duplicate.socket.once("disconnect", () => resolve()));
+  expect(duplicate.events).toMatchObject([{ type: "ERROR_NOTICE", code: "INVALID_SESSION" }]);
+  await a.send({ type: "START_MATCH" });
+  const offline = new Promise<void>(resolve => b.socket.on("event", (event: ServerEvent) => {
+    if (event.type === "ROOM_STATE_SYNC" && event.players.some(p => !p.connected)) resolve();
+  }));
+  a.socket.disconnect();
+  await offline;
+  const back = open({ roomCode, sessionToken });
+  expect(await back.send({ type: "PING_ALIVE" })).toEqual({ ok: true });
+  expect(back.events[0]).toMatchObject({
+    type: "ROOM_STATE_SYNC",
+    roomCode, phase: "DRAFT_1_ORDER_ROLL", payload: { selfId, sessionToken },
+    players: [{ playerId: selfId, isHost: true, connected: true }, { connected: true }],
+  });
+  expect(back.sync().payload).not.toHaveProperty("sessionToken");
+  expect(back.events.some(e => e.type === "ORDER_ROLL_PROMPT")).toBe(true);
+  expect(JSON.stringify(b.events)).not.toContain(sessionToken);
+});

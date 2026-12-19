@@ -20,7 +20,8 @@ export function createDraft(
   }
   const size = order.length * draftPoolMultiplier;
   const excluded = new Set(previousPicks);
-  if (previousPicks.length !== excluded.size || excluded.size !== (draftNumber - 1) * size) {
+  // El primer pool puede ser mayor si la sala ha perdido participantes.
+  if (previousPicks.length !== excluded.size || (draftNumber === 1 ? excluded.size !== 0 : excluded.size < size)) {
     throw new Error("Selecciones previas incompletas o duplicadas");
   }
   const available = athletes.map(a => a.id).filter(id => !excluded.has(id));
@@ -30,6 +31,14 @@ export function createDraft(
     pool.push(available.splice(index, 1)[0]!);
   }
   return { draftNumber, pool, remainingPool: [...pool], pickOrder: [...order, ...[...order].reverse()] };
+}
+
+export function removeFromDraft(draft: DraftState, playerId: string, picks: AthleteId[]): DraftState {
+  const pickOrder = draft.pickOrder.filter(id => id !== playerId);
+  const taken = draft.pool.filter(id => !draft.remainingPool.includes(id) && !picks.includes(id));
+  const remainingPool = draft.remainingPool.slice(0, pickOrder.length - taken.length);
+  const pool = draft.pool.filter(id => taken.includes(id) || remainingPool.includes(id));
+  return { ...draft, pickOrder, pool, remainingPool };
 }
 
 export function activePicker(draft: DraftState): string | undefined {

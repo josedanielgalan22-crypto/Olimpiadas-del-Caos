@@ -51,13 +51,27 @@ export function rollOrder(
   const ids = source === null ? pending : [source];
   const rolls = { ...state.pendingRolls, ...Object.fromEntries(ids.map(id => [id, rollDie(rng)])) };
   if (ids.length < pending.length) return { ...state, pendingRolls: rolls };
+  return completeRound(state, rolls, source === null ? pending : []);
+}
 
+// Puede quedar resuelta una ronda sin tirar otro dado si sale el último pendiente.
+export function removeFromOrder(state: DiceOrderState, playerId: string): DiceOrderState {
+  const groups = state.groups.map(group => group.filter(id => id !== playerId)).filter(group => group.length);
+  const eligible = groups.filter(group => group.length > 1).flat();
+  const pendingRolls = Object.fromEntries(Object.entries(state.pendingRolls).filter(([id]) => eligible.includes(id)));
+  const remaining = { ...state, groups, pendingRolls };
+  return eligible.length && !pendingRollers(remaining).length
+    ? completeRound(remaining, pendingRolls, [])
+    : remaining;
+}
+
+function completeRound(state: DiceOrderState, rolls: Record<string, number>, autoRolled: string[]): DiceOrderState {
   const groups = state.groups.flatMap(group => splitByRoll(group, rolls));
   const round: RollRound = {
     roundNumber: state.rollRounds.length + 1,
     eligiblePlayerIds: state.groups.filter(group => group.length > 1).flat(),
     rolls,
-    autoRolled: source === null ? pending : [],
+    autoRolled,
     tiedGroups: groups.filter(group => group.length > 1),
   };
   return { groups, rollRounds: [...state.rollRounds, round], pendingRolls: {} };

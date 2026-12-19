@@ -1,0 +1,42 @@
+import { athletes, uiTheme, type ClientCommand } from "@olimpiadas/shared";
+import { z } from "zod";
+
+const cosmetics = {
+  avatarId: z.enum(uiTheme.lobbyCosmetics.avatars.filter(a => a.unlocked).map(a => a.id)),
+  colorId: z.enum(uiTheme.lobbyCosmetics.colors.filter(c => c.unlocked).map(c => c.id)),
+};
+const playerName = z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]+$/u);
+const roomCode = z.string().regex(/^[A-Z]{4}$/);
+const athleteId = z.enum(athletes.map(a => a.id));
+
+export const credentials = z.strictObject({
+  roomCode, sessionToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
+// La identidad, los plazos, los dados y los comandos internos nunca proceden del cliente.
+export const commandSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("CREATE_ROOM"), playerName, ...cosmetics }),
+  z.strictObject({ type: z.literal("JOIN_ROOM"), roomCode, playerName, ...cosmetics }),
+  z.strictObject({ type: z.literal("UPDATE_COSMETICS"), ...cosmetics }),
+  z.strictObject({ type: z.literal("START_MATCH") }),
+  z.strictObject({ type: z.literal("ROLL_ORDER_DICE") }),
+  z.strictObject({ type: z.literal("SKIP_DRAFT_REVEAL") }),
+  z.strictObject({ type: z.literal("CONFIRM_DRAFT_PICK"), athleteId }),
+  z.strictObject({ type: z.literal("SELECT_RACE_ATHLETE"), athleteId }),
+  z.strictObject({ type: z.literal("ROLL_TURN_DICE") }),
+  z.strictObject({
+    type: z.literal("SUBMIT_POWER_DECISION"), promptId: z.string().min(1).max(64),
+    decision: z.union([z.string().max(64), z.number().int(), z.boolean()]),
+  }),
+  z.strictObject({ type: z.literal("PING_ALIVE") }),
+  z.strictObject({ type: z.literal("LEAVE_MATCH") }),
+  z.strictObject({ type: z.literal("REQUEST_REMATCH") }),
+]) satisfies z.ZodType<ClientCommand>;
+
+export type Command = z.infer<typeof commandSchema>;
+
+export class CommandError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}

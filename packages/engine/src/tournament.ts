@@ -2,11 +2,11 @@ import {
   tournamentConfig, uiTheme, type ActivePowerPrompt, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
 } from "@olimpiadas/shared";
 import { createRace, raceIsOver, raceStandings, type RaceState } from "./board.js";
-import { pendingRollers, rollOrder, startDiceOrder, type DiceOrderState, type RollRound } from "./diceOrder.js";
-import { activePicker, createDraft, pickAthlete, type DraftState } from "./draft.js";
+import { pendingRollers, removeFromOrder, rollOrder, startDiceOrder, type DiceOrderState, type RollRound } from "./diceOrder.js";
+import { activePicker, createDraft, pickAthlete, removeFromDraft, type DraftState } from "./draft.js";
 import { choose, type RngProvider } from "./rng.js";
 import {
-  resolveTurn, resumePower, startRace, type PowerDecision, type TurnResult, type TurnStep,
+  resolveTurn, resumePower, startRace, withdrawRunner, type PowerDecision, type TurnResult, type TurnStep,
 } from "./turnPipeline.js";
 
 export interface TournamentPlayer {
@@ -36,6 +36,7 @@ interface TournamentData {
   orderHistory: { phase: OrderPhase; order: string[]; rollRounds: RollRound[] }[];
   raceResults: RaceResult[];
   stepSequence: number;
+  firstDraftPool?: AthleteId[];
 }
 
 type Stage =
@@ -51,6 +52,7 @@ type Stage =
 export type TournamentState = TournamentData & Stage;
 
 export type TournamentAction =
+  | { type: "REMOVE_PLAYER"; playerId: string; hostId: string }
   | PowerDecision
   | { type: "START_MATCH" | "ROLL_ORDER_DICE" | "SKIP_DRAFT_REVEAL" | "ROLL_TURN_DICE"; playerId: string }
   | { type: "CONFIRM_DRAFT_PICK" | "SELECT_RACE_ATHLETE"; playerId: string; athleteId: AthleteId }
@@ -184,7 +186,7 @@ function finishRace(data: TournamentData, race: RaceState, steps: TurnStep[]): S
 
 export function transition(state: TournamentState, action: TournamentAction, rng: RngProvider, nowMs = 0): Transition {
   const { hostId, players, orderHistory, raceResults, stepSequence } = state;
-  const data: TournamentData = { hostId, players, orderHistory, raceResults, stepSequence };
+  const data: TournamentData = { hostId, players, orderHistory, raceResults, stepSequence, firstDraftPool: state.firstDraftPool };
   const serverEvents: EngineEvent[] = [];
   const steps: TurnStep[] = [];
   const playerIds = players.map(p => p.playerId);
@@ -207,15 +209,71 @@ export function transition(state: TournamentState, action: TournamentAction, rng
     steps.push(...result.steps);
     // Los poderes también pueden puntuar fuera de turno o en mitad de una decisión.
     data.players = data.players.map(p => {
-      const index = before.runners.findIndex(r => r.playerId === p.playerId);
-      const delta = race.runners[index]!.bonusPoints - before.runners[index]!.bonusPoints;
+      const current = race.runners.find(r => r.playerId === p.playerId)!;
+      const delta = current.bonusPoints - before.runners.find(r => r.playerId === p.playerId)!.bonusPoints;
       return delta ? { ...p, totalPoints: p.totalPoints + delta } : p;
     });
     if (raceIsOver(race)) return done(finishRace(data, race, steps));
     return done({ phase: "RACE_ACTIVE", race });
   }
 
+  function applyOrder(phase: OrderPhase | "RACE_RESULTS", previous: DiceOrderState, dice: DiceOrderState) {
+    const resolved = !pendingRollers(dice).length;
+    const order = dice.groups.flat();
+    if (dice.rollRounds.length !== previous.rollRounds.length) {
+      const { rolls, tiedGroups } = dice.rollRounds.at(-1)!;
+      serverEvents.push({ type: "ORDER_ROLL_RESULT", rolls, tiedGroups, ...(resolved && { resolvedOrder: order }) });
+    }
+    if (!resolved || phase === "RACE_RESULTS") return done({ phase, dice });
+    data.orderHistory = [...orderHistory, { phase, order, rollRounds: dice.rollRounds }];
+    if (phase === "RACE_1_ORDER_ROLL") {
+      return done({ phase: "RACE_LINEUP_SELECT", turnOrder: order, selections: {} });
+    }
+    const number = phase === "DRAFT_1_ORDER_ROLL" ? 1 : 2;
+    const draft = createDraft(number, order, data.firstDraftPool ?? [], rng);
+    if (number === 1) data.firstDraftPool = draft.pool;
+    serverEvents.push(revealCard(draft, 0));
+    return done({ phase: `DRAFT_${number}_REVEAL`, draft, cardIndex: 0 });
+  }
+
   switch (action.type) {
+    case "REMOVE_PLAYER": {
+      const leaving = players.find(p => p.playerId === action.playerId);
+      data.players = players.filter(p => p !== leaving);
+      if (!leaving || data.players.length < tournamentConfig.minPlayers ||
+          !data.players.some(p => p.playerId === action.hostId)) throw new Error("Baja inválida");
+      data.hostId = action.hostId;
+      const keep = (id: string) => id !== action.playerId;
+      if ("dice" in state && state.dice) {
+        return applyOrder(state.phase, state.dice, removeFromOrder(state.dice, action.playerId));
+      }
+      if ("draft" in state) {
+        const draft = removeFromDraft(state.draft, action.playerId, leaving.team);
+        if (!draft.remainingPool.length) {
+          const phase = draft.draftNumber === 1 ? "DRAFT_2_ORDER_ROLL" : "RACE_1_ORDER_ROLL";
+          return done({ phase, dice: startDiceOrder([playerIds.filter(keep)]) });
+        }
+        if ("cardIndex" in state && state.cardIndex < draft.pool.length) {
+          return done({ phase: state.phase, draft, cardIndex: state.cardIndex });
+        }
+        return done({ phase: `DRAFT_${draft.draftNumber}_PICKING`, draft });
+      }
+      if (state.phase === "RACE_LINEUP_SELECT") {
+        const selections = { ...state.selections };
+        delete selections[action.playerId];
+        const next = done({ phase: state.phase, selections, turnOrder: state.turnOrder.filter(keep) });
+        return Object.keys(selections).length === data.players.length
+          ? transition(next.state, { type: "LINEUP_TIMEOUT" }, rng, nowMs) : next;
+      }
+      if (state.phase === "RACE_ACTIVE") {
+        return applyTurn(state.race, withdrawRunner(state.race, action.playerId, rng, nowMs));
+      }
+      if (state.phase === "RACE_RESULTS") return done({ phase: state.phase, dice: null });
+      if (state.phase === "TOURNAMENT_PODIUM") {
+        return done({ phase: state.phase, podium: state.podium.filter(keep), rollRounds: state.rollRounds });
+      }
+      return done({ phase: "LOBBY" });
+    }
     case "START_MATCH":
       if (state.phase !== "LOBBY") break;
       if (action.playerId !== hostId) throw new Error("Solo el anfitrión puede iniciar la partida");
@@ -225,22 +283,7 @@ export function transition(state: TournamentState, action: TournamentAction, rng
     case "ORDER_ROLL_TIMEOUT": {
       if (!("dice" in state) || !state.dice) break;
       const dice = rollOrder(state.dice, action.type === "ROLL_ORDER_DICE" ? action.playerId : null, rng);
-      const resolved = !pendingRollers(dice).length;
-      const order = dice.groups.flat();
-      if (dice.rollRounds.length !== state.dice.rollRounds.length) {
-        const { rolls, tiedGroups } = dice.rollRounds.at(-1)!;
-        serverEvents.push({ type: "ORDER_ROLL_RESULT", rolls, tiedGroups, ...(resolved && { resolvedOrder: order }) });
-      }
-      if (!resolved || state.phase === "RACE_RESULTS") return done({ phase: state.phase, dice });
-
-      data.orderHistory = [...orderHistory, { phase: state.phase, order, rollRounds: dice.rollRounds }];
-      if (state.phase === "RACE_1_ORDER_ROLL") {
-        return done({ phase: "RACE_LINEUP_SELECT", turnOrder: order, selections: {} });
-      }
-      const number = state.phase === "DRAFT_1_ORDER_ROLL" ? 1 : 2;
-      const draft = createDraft(number, order, players.flatMap(p => p.team), rng);
-      serverEvents.push(revealCard(draft, 0));
-      return done({ phase: `DRAFT_${number}_REVEAL`, draft, cardIndex: 0 });
+      return applyOrder(state.phase, state.dice, dice);
     }
 
     case "NEXT_REVEAL_CARD":
@@ -322,7 +365,7 @@ export function transition(state: TournamentState, action: TournamentAction, rng
         if (pendingRollers(state.dice).length) throw new Error("Queda un desempate del podio pendiente");
         return done({ phase: "TOURNAMENT_PODIUM", podium: state.dice.groups.flat(), rollRounds: state.dice.rollRounds });
       }
-      const turnOrder = [...raceResults.at(-1)!.standings].reverse();
+      const turnOrder = raceResults.at(-1)!.standings.filter(id => playerIds.includes(id)).reverse();
       return done({ phase: "RACE_LINEUP_SELECT", turnOrder, selections: {} });
     }
   }

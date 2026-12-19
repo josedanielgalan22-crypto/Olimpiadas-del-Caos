@@ -33,6 +33,12 @@ function advance(runtime: PowerRuntime) {
   race.lastGlobalBaseRoll = turn.baseRoll;
   race.lastGlobalFinalMove = turn.calculatedMove;
   if (!race.isExtraTurn) race.regularTurnIndex = race.runners.indexOf(runtime.actor);
+  selectNextRunner(runtime);
+  race.turn = frame(race, "ON_TURN_START");
+}
+
+function selectNextRunner(runtime: PowerRuntime) {
+  const { race } = runtime;
   race.extraTurnQueue = race.extraTurnQueue.filter(id => isActive(runtime.runner(id)));
   const extra = race.extraTurnQueue.shift();
   race.isExtraTurn = extra !== undefined;
@@ -44,7 +50,6 @@ function advance(runtime: PowerRuntime) {
     } while (!isActive(race.runners[race.regularTurnIndex]!));
     race.activePlayerId = race.runners[race.regularTurnIndex]!.playerId;
   }
-  race.turn = frame(race, "ON_TURN_START");
 }
 
 function modifyRoll(runtime: PowerRuntime) {
@@ -102,7 +107,7 @@ function closeRace(runtime: PowerRuntime) {
 }
 
 function run(
-  previous: RaceState, rng: RngProvider, nowMs: number, input: "START" | "ROLL" | PowerDecision,
+  previous: RaceState, rng: RngProvider, nowMs: number, input: "START" | "ROLL" | "CONTINUE" | PowerDecision,
 ): TurnResult {
   if (raceIsOver(previous)) throw new Error("La carrera ya ha terminado");
   const race = structuredClone(previous);
@@ -226,4 +231,50 @@ export function resolveTurn(race: RaceState, rng: RngProvider, nowMs = 0): TurnR
 
 export function resumePower(race: RaceState, action: PowerDecision, rng: RngProvider, nowMs = 0): TurnResult {
   return run(race, rng, nowMs, action);
+}
+
+export function withdrawRunner(previous: RaceState, playerId: string, rng: RngProvider, nowMs: number): TurnResult {
+  const race = structuredClone(previous);
+  const index = race.runners.findIndex(r => r.playerId === playerId);
+  if (index < 0) throw new Error("Corredor desconocido");
+  race.runners.splice(index, 1);
+  race.extraTurnQueue = race.extraTurnQueue.filter(id => id !== playerId);
+  if (index <= race.regularTurnIndex) {
+    race.regularTurnIndex = (race.regularTurnIndex + race.runners.length - 1) % race.runners.length;
+  }
+  const prompt = race.pendingPrompt;
+  const detached = race.runners.find(r => r.attachedToPlayerId === playerId);
+  if (detached) detached.attachedToPlayerId = null;
+  if (prompt?.type === "PICK_RIVAL") prompt.options = prompt.options.filter(o => o.id !== playerId);
+  const runtime = new PowerRuntime(race, rng, nowMs);
+  if (raceIsOver(race)) {
+    race.pendingPrompt = null;
+    race.activePlayerId = (runtime.active[0] ?? race.runners[0]!).playerId;
+    closeRace(runtime);
+  } else if (race.activePlayerId === playerId) {
+    // En un turno extra se vuelve al orden normal guardado, no al asiento eliminado.
+    if (!race.isExtraTurn) race.regularTurnIndex = (index + race.runners.length - 1) % race.runners.length;
+    selectNextRunner(runtime);
+    const previousTurn = race.turn;
+    race.turn = frame(race, "ON_TURN_START");
+    // La predicción de otro jugador al abrir la carrera conserva su plazo y su identificador.
+    if (prompt?.hook === "ON_RACE_START" && prompt.targetPlayerId !== playerId && previousTurn) {
+      race.turn.calls = previousTurn.calls.filter(c => c.ownerId !== playerId);
+      race.turn.defaultAction = previousTurn.defaultAction;
+    } else {
+      race.pendingPrompt = null;
+    }
+  } else if (race.turn) {
+    const { turn } = race;
+    const first = turn.calls[0];
+    turn.calls = turn.calls.filter(c => c.ownerId !== playerId && c.targetId !== playerId);
+    if (turn.stage === "ROLL") {
+      turn.startingGaps = runtime.active.map(r => r.position - runtime.actor.position);
+    }
+    if (first !== turn.calls[0] || (detached && prompt?.targetPlayerId === detached.playerId)) {
+      race.pendingPrompt = null;
+    }
+  }
+  if (race.turn && !race.pendingPrompt) return run(race, rng, nowMs, "CONTINUE");
+  return { race, pendingPrompt: race.pendingPrompt, steps: runtime.steps, baseRoll: null, skipped: [], bonusPoints: 0 };
 }
