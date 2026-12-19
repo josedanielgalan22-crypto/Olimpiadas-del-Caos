@@ -1,8 +1,12 @@
 # Servidor de salas
 
 Desde la raíz, ejecuta `npm run build` y luego `npm start --workspace apps/server`.
-Escucha en `127.0.0.1` y usa el puerto `PORT` o, por defecto, el 3000.
+Escucha en `0.0.0.0` y usa el puerto `PORT` o, por defecto, el 3000.
 `GET /health` comprueba que Express responde. Las salas y sesiones se pierden al reiniciar el proceso.
+
+En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la URL
+`Network` de Vite correspondiente a la Wi-Fi del PC. Vite reenvía `/health` y
+`/socket.io` al servidor local. Express y Socket.io permiten CORS abierto fuera de producción.
 
 ## Contrato de Socket.io
 
@@ -27,9 +31,9 @@ Escucha en `127.0.0.1` y usa el puerto `PORT` o, por defecto, el 3000.
 ## Plazos
 
 El servidor controla todos los vencimientos. Una respuesta parcial conserva el plazo común.
-Para el reveal se usan los 2200 ms de presentación de la configuración de audio y los 400 ms
-entre cartas. El anfitrión puede omitir la secuencia. Los resultados se muestran durante
-5 segundos una vez resuelto cualquier desempate.
+Cada presentación dura 1800 ms más 80 ms por carácter de `name + ". " + ttsSummary`,
+con un mínimo de 4200 ms y un máximo de 8500 ms. El anfitrión puede omitir la secuencia.
+Los resultados se muestran durante 5 segundos una vez resuelto cualquier desempate.
 
 El reloj AFK se pausa en lobby, presentaciones, resultados y podio. Durante el torneo, el
 asiento desconectado se conserva hasta el límite AFK. Fuera de una partida en curso se reserva

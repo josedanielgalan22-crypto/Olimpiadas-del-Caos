@@ -12,13 +12,16 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "dev": "tsc --noEmit --watch",
+    "dev": "concurrently -k -n server,web \"tsx watch --conditions=development apps/server/src/index.ts\" \"npm run dev --workspace apps/web\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "npm run build --workspaces"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "concurrently": "^9.2.1",
+    "csstype": "3.2.2",
+    "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vite": "^7.3.0",
     "vitest": "^4.0.0"

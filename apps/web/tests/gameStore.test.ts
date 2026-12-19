@@ -1,0 +1,169 @@
+import { athletes, type LobbyPlayer, type ServerEvent } from "@olimpiadas/shared";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { receive, toggleMute, useGame, zoom } from "../src/store/gameStore.js";
+import { readSession } from "../src/store/session.js";
+import { unlockAudio } from "../src/services/tts.js";
+
+const self: LobbyPlayer = {
+  playerId: "a", name: "Ada", avatarId: "av_star", colorId: "col_red",
+  isHost: true, connected: true, totalPoints: 0, lastInteractionAt: 123,
+};
+const other = { ...self, playerId: "b", name: "Bea", isHost: false };
+const state = useGame.getState;
+type Sync = Extract<ServerEvent, { type: "ROOM_STATE_SYNC" }>;
+function sync(phase: Sync["phase"], extra = {}) {
+  receive({
+    type: "ROOM_STATE_SYNC", phase, players: [self, other], roomCode: "AZUL",
+    payload: {
+      selfId: "a", game: null, serverTime: 800, expiresAt: 10_800, ...extra,
+    },
+  });
+}
+
+const localVoice = { lang: "es-ES", localService: true };
+const synth = {
+  resume: vi.fn(), speak: vi.fn(), cancel: vi.fn(),
+  getVoices: () => [{ lang: "es-ES", localService: false }, localVoice],
+};
+class Voice {
+  constructor(public text: string) {}
+}
+const card = { type: "REVEAL_CARD_SHOW", draftNumber: 1, totalCards: 4, cardIndex: 0, athleteId: "ath_01" } as const;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  useGame.setState(useGame.getInitialState(), true);
+  const items = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    setItem: (key: string, value: string) => items.set(key, value),
+    getItem: (key: string) => items.get(key),
+    removeItem: (key: string) => items.delete(key),
+  });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("conserva el token privado entre sincronizaciones y ajusta la hora del servidor al reloj local", () => {
+  sync("LOBBY", { sessionToken: "privado", expiresAt: null });
+  sync("DRAFT_1_ORDER_ROLL");
+  expect(readSession()).toEqual({ roomCode: "AZUL", sessionToken: "privado" });
+  expect(state().room?.deadline).toBe(110_000);
+  expect(state().room).not.toHaveProperty("sessionToken");
+  receive({ type: "PLAYER_LEFT", playerId: "b", playerName: "Bea" });
+  expect(readSession()).toBeDefined();
+  receive({ type: "PLAYER_LEFT", playerId: "a", playerName: "Ada" });
+  expect(readSession()).toBeUndefined();
+  expect(state().room).toBeNull();
+});
+
+it("descarta credenciales rechazadas sin volver a crear una sala", () => {
+  sync("LOBBY", { sessionToken: "privado" });
+  receive({ type: "ERROR_NOTICE", code: "INVALID_SESSION", message: "Inválida" });
+  expect(readSession()).toBeUndefined();
+  expect(state().room).toBeNull();
+  expect(state().notice?.text).toContain("asiento");
+});
+
+it("cierra el zoom solo si se elige la carta inspeccionada y muestra quién la eligió", () => {
+  sync("DRAFT_1_PICKING", { game: { draft: { remainingPool: ["ath_01", "ath_02"] } } });
+  zoom("ath_01");
+  const pick = { type: "DRAFT_PICK_CONFIRMED", playerId: "b", autoPicked: false } as const;
+  receive({ ...pick, athleteId: "ath_02" });
+  expect(state().zoom).toBe("ath_01");
+  receive({ ...pick, athleteId: "ath_01" });
+  expect(state().zoom).toBeNull();
+  expect(state().notice?.text).toBe("Elegido por Bea");
+});
+
+it("pausa el aviso local en la presentación y lo retira al registrar una interacción real", () => {
+  sync("DRAFT_1_ORDER_ROLL");
+  receive({ type: "AFK_WARNING", secondsRemaining: 15 });
+  vi.advanceTimersByTime(2000);
+  sync("DRAFT_1_REVEAL");
+  expect(state().warning?.pausedAt).toBe(Date.now());
+  vi.advanceTimersByTime(32_700);
+  const draft = { draft: { remainingPool: [] } };
+  sync("DRAFT_1_PICKING", { game: draft });
+  expect(state().warning?.until).toBe(Date.now() + 13_000);
+  receive({ type: "ROOM_STATE_SYNC", phase: "DRAFT_1_PICKING", players: [{ ...self, lastInteractionAt: 999 }],
+    roomCode: "AZUL", payload: { selfId: "a", serverTime: 999, expiresAt: 1000, game: draft } });
+  expect(state().warning).toBeNull();
+});
+
+it("encola frases completas sin cortar la anterior y respeta silencio y omisión", () => {
+  vi.stubGlobal("window", { speechSynthesis: synth, SpeechSynthesisUtterance: Voice });
+  vi.stubGlobal("SpeechSynthesisUtterance", Voice);
+  unlockAudio();
+  expect(synth.resume).toHaveBeenCalledOnce();
+  synth.speak.mockClear();
+  receive(card);
+  receive(card);
+  expect(synth.speak).toHaveBeenCalledOnce();
+  expect(synth.speak.mock.calls[0]![0]).toMatchObject({
+    text: athletes[0]!.name + ". " + athletes[0]!.ttsSummary, lang: "es-ES", rate: 1.25, voice: localVoice,
+  });
+  const next = { ...card, cardIndex: 1, athleteId: "ath_02" };
+  receive(next);
+  expect(synth.speak).toHaveBeenCalledTimes(2);
+  expect(synth.cancel).not.toHaveBeenCalled();
+  toggleMute();
+  expect(synth.cancel).toHaveBeenCalledOnce();
+  receive({ ...card, cardIndex: 2, athleteId: "ath_03" });
+  expect(synth.speak).toHaveBeenCalledTimes(2);
+  toggleMute();
+  expect(synth.speak).toHaveBeenCalledTimes(3);
+  synth.cancel.mockClear();
+  receive({ type: "REVEAL_SKIPPED", draftNumber: 1 });
+  expect(synth.cancel).toHaveBeenCalledOnce();
+  expect(state().card).toBeNull();
+});
+
+it("deja terminar la última locución al abrir la selección de draft", () => {
+  vi.stubGlobal("window", { speechSynthesis: synth, SpeechSynthesisUtterance: Voice });
+  vi.stubGlobal("SpeechSynthesisUtterance", Voice);
+  sync("DRAFT_2_REVEAL");
+  receive({ ...card, draftNumber: 2, cardIndex: 3 });
+  vi.advanceTimersByTime(8500);
+  sync("DRAFT_2_PICKING", { game: { draft: { remainingPool: [] } } });
+  expect(synth.cancel).not.toHaveBeenCalled();
+  expect(state().card).toBeNull();
+  toggleMute();
+  expect(synth.cancel).toHaveBeenCalledOnce();
+});
+
+it("la presentación sigue el evento del servidor sin requerir síntesis disponible", () => {
+  receive(card);
+  vi.advanceTimersByTime(10_000);
+  expect(state().card).toBe(card);
+  receive({ type: "MATCH_ABORTED", reason: "NOT_ENOUGH_PLAYERS", message: "Partida cancelada" });
+  sync("MATCH_ABORTED");
+  expect(state().card).toBeNull();
+  expect(state().abortMessage).toBe("Partida cancelada");
+});
+
+it("omite locuciones que ya reproduce otra pestaña de la sala y libera la voz al saltar", async () => {
+  const finished = vi.fn();
+  const locks = {
+    request: vi.fn(async (key: string, _options: unknown, run: (lock: unknown) => Promise<void> | void) => {
+      await run(key.endsWith("ath_01") ? null : {});
+      finished(key);
+    }),
+  };
+  vi.stubGlobal("window", { navigator: { locks }, speechSynthesis: synth, SpeechSynthesisUtterance: Voice });
+  vi.stubGlobal("SpeechSynthesisUtterance", Voice);
+  sync("DRAFT_1_REVEAL");
+  receive(card);
+  expect(synth.speak).not.toHaveBeenCalled();
+  receive({ ...card, cardIndex: 1, athleteId: "ath_02" });
+  expect(synth.speak).toHaveBeenCalledOnce();
+  expect(synth.cancel).not.toHaveBeenCalled();
+  receive({ type: "REVEAL_SKIPPED", draftNumber: 1 });
+  await Promise.resolve();
+  expect(synth.cancel).toHaveBeenCalledOnce();
+  expect(finished).toHaveBeenCalledWith("caos.tts.AZUL.1.1.ath_02");
+});

@@ -35,6 +35,17 @@ function open(auth = {}) {
   };
 }
 
+it("acepta el origen LAN en Express y Socket.io fuera de producción", async () => {
+  const headers = { Origin: "http://192.168.1.25:5173" };
+  const health = await fetch(url + "/health", { headers });
+  expect(health.headers.get("access-control-allow-origin")).toBe("*");
+  const preflight = await fetch(url + "/socket.io/?EIO=4&transport=polling", {
+    method: "OPTIONS", headers: { ...headers, "Access-Control-Request-Method": "GET" },
+  });
+  expect(preflight.ok).toBe(true);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+});
+
 it("sirve Express y rechaza comandos internos, cosméticos inválidos e identidad o dados falsificados", async () => {
   expect(await (await fetch(url + "/health")).json()).toEqual({ ok: true });
   const a = open();

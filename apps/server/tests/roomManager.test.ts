@@ -1,8 +1,9 @@
 import type { TournamentPlayer } from "@olimpiadas/engine";
-import type { AthleteId, ServerEvent } from "@olimpiadas/shared";
+import { athletes, type AthleteId, type ServerEvent } from "@olimpiadas/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Command } from "../src/commands.js";
 import { RoomManager, type Connection } from "../src/roomManager.js";
+import { revealDurationMs } from "../src/sessionTimers.js";
 
 const cosmetics = { avatarId: "av_star", colorId: "col_red" };
 const tick = (ms: number) => vi.advanceTimersByTime(ms);
@@ -277,6 +278,39 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
   expect(b.state.phase).toBe("DRAFT_1_ORDER_ROLL");
 });
 
+it("limita la duración del nombre y resumen entre 4200 y 8500 ms, incluyendo el punto y el espacio", () => {
+  expect(revealDurationMs({ name: "A", ttsSummary: "B" })).toBe(4200);
+  expect(revealDurationMs({ name: "Pato", ttsSummary: "a".repeat(34) })).toBe(5000);
+  expect(revealDurationMs({ name: "Pato", ttsSummary: "a".repeat(100) })).toBe(8500);
+});
+
+function advanceReveal(peer: Peer, draftNumber: 1 | 2) {
+  const count = peer.all("REVEAL_CARD_SHOW").at(-1)!.totalCards;
+  for (let cardIndex = 0; cardIndex < count; cardIndex++) {
+    const card = peer.all("REVEAL_CARD_SHOW").at(-1)!;
+    expect(card).toMatchObject({ draftNumber, cardIndex });
+    const athlete = athletes.find(a => a.id === card.athleteId)!;
+    const length = athlete.name.length + 2 + athlete.ttsSummary.length;
+    const duration = Math.min(8500, Math.max(4200, 1800 + length * 80));
+    expect(peer.data.expiresAt).toBe(Date.now() + duration);
+    tick(duration - 1);
+    expect(peer.state.phase).toBe(`DRAFT_${draftNumber}_REVEAL`);
+    expect(peer.all("REVEAL_CARD_SHOW").at(-1)).toBe(card);
+    tick(1);
+  }
+  expect(peer.state.phase).toBe(`DRAFT_${draftNumber}_PICKING`);
+}
+
+it("sustituye el reloj de la presentación omitida y calcula cada carta del segundo draft", () => {
+  const { a, b } = start();
+  rollOrder([a, b]);
+  tick(1500);
+  pickDraft([a, b]);
+  rollOrder([a, b]);
+  advanceReveal(b, 2);
+  expect(b.draftTurn.expiresAt).toBe(Date.now() + 25_000);
+});
+
 it("pausa AFK en lobby y reveal, avanza cada carta, elige a 25 s y reinicia el aviso con PING_ALIVE", () => {
   const a = create();
   const b = join(a);
@@ -289,9 +323,7 @@ it("pausa AFK en lobby y reveal, avanza cada carta, elige a 25 s y reinicia el a
   expect(a.data.game).not.toHaveProperty("firstDraftPool");
   expect(a.data.game).not.toHaveProperty("draft.pool");
   expect(() => b.act({ type: "SKIP_DRAFT_REVEAL" })).toThrow();
-  tick(10_399);
-  expect(a.all("REVEAL_CARD_SHOW").map(e => e.cardIndex)).toEqual([0, 1, 2, 3]);
-  tick(1);
+  advanceReveal(a, 1);
   expect(a.draftTurn).toMatchObject({ activePickerId: a.id, expiresAt: Date.now() + 25_000 });
   expect(() => b.act({ type: "CONFIRM_DRAFT_PICK", athleteId: "ath_01" })).toThrow();
   tick(24_999);

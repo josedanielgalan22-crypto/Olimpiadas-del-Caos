@@ -1,0 +1,68 @@
+import type { AthleteId, ExtendedGamePhase, LobbyPlayer, ServerEvent } from "@olimpiadas/shared";
+
+export type EventOf<T extends ServerEvent["type"]> = Extract<ServerEvent, { type: T }>;
+
+interface Round {
+  rolls: Record<string, number>;
+  autoRolled: string[];
+  tiedGroups: string[][];
+}
+
+interface TournamentView {
+  players: { playerId: string; team: AthleteId[]; usedAthleteIds: AthleteId[] }[];
+  orderHistory: { order: string[]; rollRounds: Round[] }[];
+  raceResults: { raceNumber: number }[];
+}
+
+type OrderPhase = Extract<ExtendedGamePhase, `${string}_ORDER_ROLL`>;
+type PickingPhase = Extract<ExtendedGamePhase, `${string}_PICKING`>;
+type RevealPhase = Extract<ExtendedGamePhase, `${string}_REVEAL`>;
+
+// Subconjunto público de playerView. Nunca se reciben las selecciones de rivales ni sus dados pendientes.
+type Stage =
+  | { phase: "LOBBY" | "MATCH_ABORTED"; game: null }
+  | { phase: OrderPhase; game: TournamentView & {
+      dice: { groups: string[][]; rollRounds: Round[] }; rolledIds: string[];
+    } }
+  | { phase: RevealPhase; game: TournamentView & {
+      cardIndex: number; draft: { draftNumber: number; totalCards: number; revealed: AthleteId[] };
+    } }
+  | { phase: PickingPhase; game: TournamentView & {
+      draft: { draftNumber: number; pool: AthleteId[]; remainingPool: AthleteId[]; pickOrder: string[] };
+    } }
+  | { phase: "RACE_LINEUP_SELECT"; game: TournamentView & {
+      selection?: AthleteId; confirmedIds: string[]; turnOrder: string[];
+    } }
+  | { phase: "RACE_ACTIVE"; game: TournamentView & {
+      race: { raceNumber: number; runners: { playerId: string; athleteId: AthleteId }[] };
+    } }
+  | { phase: "RACE_RESULTS" | "TOURNAMENT_PODIUM"; game: TournamentView };
+
+export type Room = Stage & {
+  roomCode: string;
+  players: LobbyPlayer[];
+  self: LobbyPlayer;
+  deadline: number | null;
+};
+
+export type RoomAt<P extends ExtendedGamePhase> = Extract<Room, { phase: P }>;
+export type OrderRoom = RoomAt<OrderPhase>;
+export type DraftRoom = RoomAt<PickingPhase>;
+export type RevealRoom = RoomAt<RevealPhase>;
+
+export function readRoom(event: EventOf<"ROOM_STATE_SYNC">) {
+  const { phase, players, roomCode } = event;
+  const { selfId, sessionToken, expiresAt, serverTime, game } = event.payload as {
+    selfId: string; sessionToken?: string; serverTime: number; expiresAt: number | null; game: Stage["game"];
+  };
+  const self = players.find(p => p.playerId === selfId)!;
+  // Convertir el vencimiento del servidor al reloj local sin asumir que ambos relojes coinciden.
+  const deadline = expiresAt === null ? null : Date.now() + expiresAt - serverTime;
+  const room = { phase, players, roomCode, self, deadline, game } as Room;
+  return { room, sessionToken };
+}
+
+export function isPassive(room: Room) {
+  return ["LOBBY", "DRAFT_1_REVEAL", "DRAFT_2_REVEAL", "RACE_RESULTS", "TOURNAMENT_PODIUM", "MATCH_ABORTED"]
+    .includes(room.phase);
+}

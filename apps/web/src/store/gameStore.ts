@@ -1,0 +1,195 @@
+import { athletes, tournamentConfig, type AthleteId, type ClientCommand, type ServerEvent } from "@olimpiadas/shared";
+import { io, type Socket } from "socket.io-client";
+import { create } from "zustand";
+import { announceAthlete, cancelSpeech, unlockAudio } from "../services/tts.js";
+import { isPassive, readRoom, type EventOf, type Room } from "./room.js";
+import { readSession, saveSession } from "./session.js";
+
+type Receipt = { ok: true } | { ok: false; code: string };
+type Client = Socket<{ event: (event: ServerEvent) => void },
+  { command: (command: ClientCommand, ack: (reply: Receipt) => void) => void }>;
+
+interface State {
+  status: "connecting" | "ready" | "offline";
+  pending: ClientCommand["type"] | null;
+  muted: boolean;
+  notice: { text: string } | null;
+  room: Room | null;
+  order: EventOf<"ORDER_ROLL_PROMPT"> | null;
+  turn: EventOf<"DRAFT_TURN_CHANGED"> | null;
+  card: EventOf<"REVEAL_CARD_SHOW"> | null;
+  zoom: AthleteId | null;
+  lineup: EventOf<"RACE_LINEUP_REVEALED"> | null;
+  warning: { until: number; pausedAt?: number } | null;
+  abortMessage: string;
+}
+
+const empty = {
+  room: null, order: null, turn: null, card: null, zoom: null, lineup: null,
+  warning: null, pending: null, abortMessage: "",
+};
+
+export const useGame = create<State>(() => ({
+  ...empty, status: "connecting", muted: !tournamentConfig.revealConfig.ttsEnabledByDefault, notice: null,
+}));
+
+const { getState: get, setState: set } = useGame;
+let socket: Client;
+let auth = readSession();
+
+export function notify(text: string) {
+  set({ notice: { text } });
+}
+
+export function zoom(id: AthleteId | null) {
+  set({ zoom: id });
+}
+
+function narrateCard() {
+  const { room, card, muted } = get();
+  if (!card || muted) return;
+  const athlete = athletes.find(a => a.id === card.athleteId);
+  if (athlete) announceAthlete(athlete, [room?.roomCode, card.draftNumber, card.cardIndex, card.athleteId].join("."));
+}
+
+export function toggleMute() {
+  const muted = !get().muted;
+  set({ muted });
+  if (muted) cancelSpeech();
+  else {
+    unlockAudio();
+    narrateCard();
+  }
+}
+
+function resetSession(message?: string) {
+  auth = undefined;
+  saveSession();
+  cancelSpeech();
+  set({ ...empty, notice: message ? { text: message } : null });
+}
+
+function sync(event: EventOf<"ROOM_STATE_SYNC">) {
+  const { room, sessionToken } = readRoom(event);
+  if (sessionToken) {
+    auth = { roomCode: room.roomCode, sessionToken };
+    saveSession(auth);
+  }
+  const prev = get();
+  const changed = prev.room?.phase !== room.phase;
+  let warning = prev.warning;
+  if (room.phase === "MATCH_ABORTED" || room.phase === "LOBBY" ||
+      prev.room?.self.lastInteractionAt !== room.self.lastInteractionAt) warning = null;
+  if (warning && changed) {
+    if (isPassive(room)) warning = { ...warning, pausedAt: warning.pausedAt ?? Date.now() };
+    else if (warning.pausedAt !== undefined) warning = { until: warning.until + Date.now() - warning.pausedAt };
+  }
+  const available = room.phase === "DRAFT_1_PICKING" || room.phase === "DRAFT_2_PICKING"
+    ? room.game.draft.remainingPool : [];
+  set({
+    room, status: "ready", warning,
+    zoom: prev.zoom && available.includes(prev.zoom) ? prev.zoom : null,
+    ...(changed && { card: null, order: null, turn: null }),
+    ...(room.phase !== "RACE_ACTIVE" && { lineup: null }),
+  });
+}
+
+// El orden de los mensajes importa. Las confirmaciones y la revelación preceden a la nueva vista.
+export function receive(event: ServerEvent) {
+  const { room, card, zoom } = get();
+  switch (event.type) {
+    case "ROOM_STATE_SYNC": return sync(event);
+    case "ORDER_ROLL_PROMPT": return set({ order: event });
+    case "ORDER_ROLL_RESULT": return set({ order: null });
+    case "REVEAL_CARD_SHOW": {
+      if (card?.draftNumber === event.draftNumber && card.cardIndex === event.cardIndex &&
+          card.athleteId === event.athleteId) return;
+      set({ card: event });
+      narrateCard();
+      break;
+    }
+    case "REVEAL_SKIPPED":
+      // El avance normal deja terminar la última frase. Solo la omisión corta la presentación.
+      cancelSpeech();
+      return set({ card: null });
+    case "DRAFT_TURN_CHANGED": return set({ turn: event });
+    case "DRAFT_PICK_CONFIRMED": {
+      const owner = room?.players.find(p => p.playerId === event.playerId);
+      if (zoom === event.athleteId) {
+        set({ zoom: null });
+        if (owner && owner.playerId !== room?.self.playerId) notify("Elegido por " + owner.name);
+      }
+      if (event.autoPicked && owner?.playerId === room?.self.playerId) notify("Tiempo agotado · Atleta asignado");
+      break;
+    }
+    case "RACE_LINEUP_REVEALED": return set({ lineup: event, zoom: null });
+    case "AFK_WARNING": return set({ warning: { until: Date.now() + event.secondsRemaining * 1000 } });
+    case "HOST_CHANGED": {
+      const host = room?.players.find(p => p.playerId === event.newHostPlayerId);
+      if (host) notify(host.playerId === room?.self.playerId ? "Ahora eres el anfitrión" : host.name + " dirige la sala");
+      break;
+    }
+    case "PLAYER_KICKED_AFK":
+    case "PLAYER_LEFT": {
+      const kicked = event.type === "PLAYER_KICKED_AFK";
+      if (room?.self.playerId === event.playerId) {
+        resetSession(kicked ? "Has salido de la sala por inactividad" : undefined);
+      } else notify(event.playerName + (kicked ? " salió por inactividad" : " salió de la sala"));
+      break;
+    }
+    case "MATCH_ABORTED":
+      cancelSpeech();
+      return set({ abortMessage: event.message, zoom: null, warning: null, notice: null });
+    case "ERROR_NOTICE":
+      if (event.code === "INVALID_SESSION" || event.code === "NO_SESSION") {
+        resetSession("No se pudo recuperar el asiento. Vuelve a entrar en una sala.");
+      } else notify(event.message);
+      break;
+  }
+}
+
+export function connect() {
+  socket = io({ autoConnect: false, auth: callback => callback(auth ?? {}) });
+  socket.on("event", receive);
+  socket.on("connect", () => {
+    // Con token esperamos la vista privada antes de habilitar los controles.
+    if (!auth) set({ status: "ready" });
+  });
+  socket.on("connect_error", () => set({ status: "offline" }));
+  socket.on("disconnect", reason => {
+    cancelSpeech();
+    set({ status: "offline", pending: null, card: null, order: null, turn: null });
+    if (reason === "io server disconnect" && !auth) socket.connect();
+  });
+  const close = () => socket.disconnect();
+  const resume = () => socket.connect();
+  window.addEventListener("pagehide", close);
+  window.addEventListener("pageshow", resume);
+  socket.connect();
+  return () => {
+    window.removeEventListener("pagehide", close);
+    window.removeEventListener("pageshow", resume);
+    socket.removeAllListeners();
+    socket.disconnect();
+    cancelSpeech();
+  };
+}
+
+export function send(command: ClientCommand) {
+  if (!socket?.connected || get().status !== "ready" || get().pending) return;
+  set({ pending: command.type });
+  // Ninguna acción de una ventana anterior debe enviarse al recuperar la red.
+  socket.timeout(6000).emit("command", command, (error, receipt) => {
+    if (get().pending !== command.type) return;
+    set({ pending: null });
+    if (error) {
+      if (socket.connected) notify("Sin respuesta del servidor. Inténtalo de nuevo.");
+      return;
+    }
+    if (receipt.ok && command.type === "PING_ALIVE") set({ warning: null });
+  });
+}
+
+export function useReady() {
+  return useGame(s => s.status === "ready" && !s.pending);
+}

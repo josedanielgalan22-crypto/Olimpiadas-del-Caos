@@ -1,9 +1,13 @@
 import { pendingAction, type TournamentAction, type TournamentState } from "@olimpiadas/engine";
-import { tournamentConfig, uiTheme } from "@olimpiadas/shared";
+import { athletes, uiTheme } from "@olimpiadas/shared";
 
 const { afkWarning, afkKick } = uiTheme.sessionTimeoutsSeconds;
-const revealMs = uiTheme.ttsConfig.fallbackDurationMsIfMuted + tournamentConfig.revealConfig.delayBetweenCardsMs;
 const resultsMs = 5_000;
+
+export function revealDurationMs(athlete: { name: string; ttsSummary: string }) {
+  const textLength = (athlete.name + ". " + athlete.ttsSummary).length;
+  return Math.min(8500, Math.max(4200, 1800 + textLength * 80));
+}
 
 interface Activity {
   elapsed: number;
@@ -27,7 +31,11 @@ function deadlineFor(state: TournamentState | null, now: number): Deadline | nul
     const prompt = state.phase === "RACE_ACTIVE" && state.race.pendingPrompt;
     return { action: pending, expiresAt: prompt ? prompt.expiresAt : now + pending.timeoutSeconds * 1000 };
   }
-  if ("cardIndex" in state) return { action: { type: "NEXT_REVEAL_CARD" }, expiresAt: now + revealMs };
+  if ("cardIndex" in state) {
+    const id = state.draft.pool[state.cardIndex];
+    const athlete = athletes.find(a => a.id === id)!;
+    return { action: { type: "NEXT_REVEAL_CARD" }, expiresAt: now + revealDurationMs(athlete) };
+  }
   if (state.phase === "RACE_RESULTS") return { action: { type: "ADVANCE_RESULTS" }, expiresAt: now + resultsMs };
   return null;
 }
