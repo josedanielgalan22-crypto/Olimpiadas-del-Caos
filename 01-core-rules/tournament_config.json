@@ -1,0 +1,33 @@
+{
+  "minPlayers": 2,
+  "maxPlayers": 6,
+  "diceSides": 6,
+  "athletesPerPlayer": 4,
+  "draftsCount": 2,
+  "draftPoolMultiplier": 2,
+  "draftMode": "SNAKE",
+  "rollOrderBeforeEachDraft": true,
+  "rollOrderBeforeRace1": true,
+  "subsequentRaceOrder": "INVERSE_PREVIOUS_STANDINGS",
+  "tileTieBreaker": "EARLIEST_ARRIVAL_WINS",
+  "draftUI": {
+    "pickTimeoutSeconds": 25,
+    "autoPickOnTimeout": true,
+    "allowCardZoomForAllPlayers": true,
+    "activePickerBanner": "Elige a tu atleta",
+    "waitingBannerTemplate": "{playerName} está eligiendo"
+  },
+  "revealConfig": {
+    "ttsEnabledByDefault": true,
+    "speechRate": 1.25,
+    "delayBetweenCardsMs": 400,
+    "hostCanSkip": true
+  },
+  "finishersToEndRace": 2,
+  "races": [
+    { "raceNumber": 1, "boardId": "board_normal", "points": { "first": 3, "second": 1 } },
+    { "raceNumber": 2, "boardId": "board_chaos",  "points": { "first": 4, "second": 2 } },
+    { "raceNumber": 3, "boardId": "board_normal", "points": { "first": 4, "second": 2 } },
+    { "raceNumber": 4, "boardId": "board_chaos",  "points": { "first": 5, "second": 3 } }
+  ]
+}
