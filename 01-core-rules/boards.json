@@ -1,0 +1,35 @@
+{
+  "boards": [
+    {
+      "boardId": "board_normal",
+      "name": "Circuito Clásico",
+      "startIndex": 0,
+      "finishIndex": 30,
+      "maxTileTriggersPerTurn": 1,
+      "specialTiles": []
+    },
+    {
+      "boardId": "board_chaos",
+      "name": "Circuito Caos",
+      "startIndex": 0,
+      "finishIndex": 30,
+      "maxTileTriggersPerTurn": 1,
+      "specialTiles": [
+        { "index": 4,  "type": "BOOST",       "value": 2 },
+        { "index": 6,  "type": "BONUS_PT",    "value": 1, "oneTimeOnly": false },
+        { "index": 9,  "type": "BACK",        "value": -2 },
+        { "index": 11, "type": "TRIP" },
+        { "index": 12, "type": "WARP",        "targetIndex": 18 },
+        { "index": 14, "type": "BOOST",       "value": 2 },
+        { "index": 16, "type": "BONUS_PT",    "value": 1, "oneTimeOnly": false },
+        { "index": 17, "type": "BACK",        "value": -2 },
+        { "index": 20, "type": "SWAP" },
+        { "index": 21, "type": "TRIP" },
+        { "index": 23, "type": "RESET_START", "targetIndex": 0 },
+        { "index": 24, "type": "BOOST",       "value": 2 },
+        { "index": 25, "type": "BONUS_PT",    "value": 1, "oneTimeOnly": false },
+        { "index": 27, "type": "BACK",        "value": -2 }
+      ]
+    }
+  ]
+}
