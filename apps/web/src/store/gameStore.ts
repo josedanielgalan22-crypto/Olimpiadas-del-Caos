@@ -1,6 +1,7 @@
 import { athletes, tournamentConfig, type AthleteId, type ClientCommand, type ServerEvent } from "@olimpiadas/shared";
 import { io, type Socket } from "socket.io-client";
 import { create } from "zustand";
+import { AnimationQueue, idlePlayback, type Playback } from "../services/animationQueue.js";
 import { announceAthlete, cancelSpeech, unlockAudio } from "../services/tts.js";
 import { isPassive, readRoom, type EventOf, type Room } from "./room.js";
 import { readSession, saveSession } from "./session.js";
@@ -20,13 +21,14 @@ interface State {
   card: EventOf<"REVEAL_CARD_SHOW"> | null;
   zoom: AthleteId | null;
   lineup: EventOf<"RACE_LINEUP_REVEALED"> | null;
+  playback: Playback;
   warning: { until: number; pausedAt?: number } | null;
   abortMessage: string;
 }
 
 const empty = {
   room: null, order: null, turn: null, card: null, zoom: null, lineup: null,
-  warning: null, pending: null, abortMessage: "",
+  warning: null, pending: null, abortMessage: "", playback: idlePlayback,
 };
 
 export const useGame = create<State>(() => ({
@@ -34,6 +36,12 @@ export const useGame = create<State>(() => ({
 }));
 
 const { getState: get, setState: set } = useGame;
+const animations = new AnimationQueue(playback => set({ playback }));
+let stagedSteps: EventOf<"ANIMATION_BATCH">["steps"] = [];
+function clearPlayback() {
+  stagedSteps = [];
+  animations.clear();
+}
 let socket: Client;
 let auth = readSession();
 
@@ -63,6 +71,7 @@ export function toggleMute() {
 }
 
 function resetSession(message?: string) {
+  clearPlayback();
   auth = undefined;
   saveSession();
   cancelSpeech();
@@ -77,6 +86,16 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
   }
   const prev = get();
   const changed = prev.room?.phase !== room.phase;
+  if (changed && prev.card) cancelSpeech();
+  if (room.phase === "RACE_ACTIVE" || room.phase === "RACE_RESULTS") {
+    const race = room.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)!.race;
+    const before = prev.room?.phase === "RACE_ACTIVE" ? prev.room.game.race : race;
+    animations.enqueue({
+      steps: stagedSteps, before: before.runners, after: race.runners, originId: before.activePlayerId,
+      scores: Object.fromEntries((prev.room?.players ?? room.players).map(p => [p.playerId, p.totalPoints])),
+    });
+    stagedSteps = [];
+  } else if (changed) clearPlayback();
   let warning = prev.warning;
   if (room.phase === "MATCH_ABORTED" || room.phase === "LOBBY" ||
       prev.room?.self.lastInteractionAt !== room.self.lastInteractionAt) warning = null;
@@ -99,6 +118,10 @@ export function receive(event: ServerEvent) {
   const { room, card, zoom } = get();
   switch (event.type) {
     case "ROOM_STATE_SYNC": return sync(event);
+    case "ANIMATION_BATCH":
+      // El siguiente sync incluye el destino de todos los pasos y el plazo para la acción siguiente.
+      stagedSteps.push(...event.steps);
+      break;
     case "ORDER_ROLL_PROMPT": return set({ order: event });
     case "ORDER_ROLL_RESULT": return set({ order: null });
     case "REVEAL_CARD_SHOW": {
@@ -109,7 +132,6 @@ export function receive(event: ServerEvent) {
       break;
     }
     case "REVEAL_SKIPPED":
-      // El avance normal deja terminar la última frase. Solo la omisión corta la presentación.
       cancelSpeech();
       return set({ card: null });
     case "DRAFT_TURN_CHANGED": return set({ turn: event });
@@ -138,6 +160,7 @@ export function receive(event: ServerEvent) {
       break;
     }
     case "MATCH_ABORTED":
+      clearPlayback();
       cancelSpeech();
       return set({ abortMessage: event.message, zoom: null, warning: null, notice: null });
     case "ERROR_NOTICE":
@@ -157,6 +180,7 @@ export function connect() {
   });
   socket.on("connect_error", () => set({ status: "offline" }));
   socket.on("disconnect", reason => {
+    clearPlayback();
     cancelSpeech();
     set({ status: "offline", pending: null, card: null, order: null, turn: null });
     if (reason === "io server disconnect" && !auth) socket.connect();
@@ -171,6 +195,7 @@ export function connect() {
     window.removeEventListener("pageshow", resume);
     socket.removeAllListeners();
     socket.disconnect();
+    clearPlayback();
     cancelSpeech();
   };
 }

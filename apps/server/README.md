@@ -21,6 +21,7 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
   En `payload`, `selfId` identifica al receptor, `game` contiene la vista del torneo,
   `serverTime` y `expiresAt` son milisegundos Unix y `lastTurnRoll` indica si la última
   tirada de carrera fue automática. Los dados de orden automáticos constan en `rollRounds`.
+  `stats` agrupa los tropiezos, eliminaciones y puntos de casillas por carrera y jugador.
 - En la selección de carrera, `game.selection` es la elección propia y `game.confirmedIds`
   solo indica quién confirmó. Las asignaciones se publican en `RACE_LINEUP_REVEALED`.
   Solo el dueño de la decisión recibe `POWER_DECISION_PROMPT`.
@@ -32,8 +33,10 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
 
 El servidor controla todos los vencimientos. Una respuesta parcial conserva el plazo común.
 Cada presentación dura 1800 ms más 80 ms por carácter de `name + ". " + ttsSummary`,
-con un mínimo de 4200 ms y un máximo de 8500 ms. El anfitrión puede omitir la secuencia.
-Los resultados se muestran durante 5 segundos una vez resuelto cualquier desempate.
+con un mínimo de 4200 ms y un máximo de 8500 ms. El anfitrión puede enviar `SKIP_DRAFT_REVEAL`
+para pasar a la siguiente carta y reiniciar su plazo. En la última carta se emite
+`REVEAL_SKIPPED` y se abre la selección. Los resultados disponen de 5 segundos después
+de la animación de llegada o de resolver el desempate del podio.
 
 El reloj AFK se pausa en lobby, presentaciones, resultados y podio. Durante el torneo, el
 asiento desconectado se conserva hasta el límite AFK. Fuera de una partida en curso se reserva

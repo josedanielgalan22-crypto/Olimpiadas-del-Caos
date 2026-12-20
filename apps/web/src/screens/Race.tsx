@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Check, Flag, LockKeyhole } from "lucide-react";
-import { motion } from "framer-motion";
 import { tournamentConfig, uiTheme, type AthleteId } from "@olimpiadas/shared";
 import { AthleteCard, athleteById } from "../components/AthleteCard.js";
-import { Avatar, Banner, Timer } from "../components/ui.js";
+import { Banner, Timer } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
 import type { RoomAt } from "../store/room.js";
 import { OrderResult } from "./Order.js";
@@ -41,31 +40,6 @@ export function Lineup({ room }: { room: RoomAt<"RACE_LINEUP_SELECT"> }) {
         </button>
       </>}
     </div>
-  </main>;
-}
-
-export function RacePreview({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
-  const lineup = useGame(s => s.lineup);
-  const { race } = room.game;
-  return <main className="stage">
-    <Banner tag={"Carrera " + race.raceNumber + " · En curso"} title="¡Atletas revelados!"/>
-    <motion.div className="card-grid assignments" initial={{ opacity: 0, scale: .9 }} animate={{ opacity: 1, scale: 1 }}>
-      {race.runners.map(runner => {
-        const player = room.players.find(p => p.playerId === runner.playerId)!;
-        const id = lineup?.assignments[player.playerId] ?? runner.athleteId;
-        return <div key={player.playerId}>
-          <div className="competitor"><Avatar player={player}/><strong className="truncate">{player.name}</strong></div>
-          <AthleteCard id={athleteById(id).id}/>
-        </div>;
-      })}
-    </motion.div>
-    <p className="preview"><Flag size={18}/>El estadio en vivo estará disponible próximamente.</p>
-  </main>;
-}
-
-export function Placeholder({ podium }: { podium: boolean }) {
-  return <main className="stage narrow">
-    <Banner tag="Próximamente" title={podium ? "Podio del torneo" : "Resultados de carrera"}/>
   </main>;
 }
 

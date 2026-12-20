@@ -3,6 +3,8 @@ import { MotionConfig } from "framer-motion";
 import "@fontsource/lilita-one/latin-400.css";
 import "@fontsource-variable/nunito";
 import "./styles.css";
+import "./stadium.css";
+import "./effects.css";
 import { App } from "./App.js";
 import { connect } from "./store/gameStore.js";
 

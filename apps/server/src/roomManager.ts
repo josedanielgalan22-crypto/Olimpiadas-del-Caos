@@ -3,7 +3,8 @@ import {
   createTournament, pendingAction, playerView, transition, type EngineEvent, type RngProvider,
   type TournamentAction, type TournamentState, type Transition,
 } from "@olimpiadas/engine";
-import { tournamentConfig, type LobbyPlayer, type ServerEvent } from "@olimpiadas/shared";
+import { tournamentConfig, type LobbyPlayer, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
+import { recordStats } from "./raceStats.js";
 import { CommandError, type Command } from "./commands.js";
 import { SessionTimers } from "./sessionTimers.js";
 
@@ -24,6 +25,7 @@ interface Room {
   timers: SessionTimers;
   game: TournamentState | null;
   aborted: boolean;
+  stats: TournamentStats;
   lastTurnRoll: Extract<EngineEvent, { type: "TURN_ROLLED" }> | null;
 }
 
@@ -94,7 +96,7 @@ function sync(room: Room, initial?: Seat) {
       payload: {
         selfId, ...(initial === seat && { sessionToken: seat.sessionToken }),
         game: visibleGame(room.game, selfId), expiresAt: room.timers.deadline?.expiresAt ?? null,
-        serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll,
+        serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats,
       },
     });
   }
@@ -110,7 +112,7 @@ export class RoomManager {
     let code = generateCode();
     while (this.rooms.has(code)) code = generateCode();
     const room: Room = {
-      code, seats: new Map(), game: null, aborted: false, lastTurnRoll: null,
+      code, seats: new Map(), game: null, aborted: false, lastTurnRoll: null, stats: {},
       timers: new SessionTimers(() => this.expire(room, Date.now())),
     };
     this.rooms.set(code, room);
@@ -203,6 +205,7 @@ export class RoomManager {
       case "REQUEST_REMATCH":
         if (before?.phase !== "TOURNAMENT_PODIUM") throw new CommandError("INVALID_PHASE", "El torneo no ha terminado");
         room.game = null;
+        room.stats = {};
         room.lastTurnRoll = null;
         room.timers.transition(before, null, null, now);
         for (const { player } of room.seats.values()) {
@@ -230,7 +233,9 @@ export class RoomManager {
   private commit(room: Room, result: Transition, action: TournamentAction | null, now: number) {
     const before = room.game;
     room.game = result.state;
-    room.timers.transition(before, room.game, action, now);
+    const race = room.game.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)?.race;
+    if (race && result.animationSteps.length) recordStats(room.stats, race, result.animationSteps);
+    room.timers.transition(before, room.game, action, now, result.animationSteps);
     for (const player of room.game.players) {
       const seat = room.seats.get(player.playerId)!;
       seat.player.totalPoints = player.totalPoints;
@@ -278,6 +283,7 @@ export class RoomManager {
     if (result) return this.commit(room, result, remove, now);
     if (before) {
       room.game = null;
+      room.stats = {};
       room.lastTurnRoll = null;
       room.timers.transition(before, null, null, now);
       for (const other of remaining) {

@@ -1,4 +1,7 @@
-import type { AthleteId, ExtendedGamePhase, LobbyPlayer, ServerEvent } from "@olimpiadas/shared";
+import type {
+  ActivePowerPrompt, AthleteId, BoardId, ExtendedGamePhase, LobbyPlayer, RunnerPowerExtension,
+  RunnerState, ServerEvent, TournamentStats,
+} from "@olimpiadas/shared";
 
 export type EventOf<T extends ServerEvent["type"]> = Extract<ServerEvent, { type: T }>;
 
@@ -8,10 +11,23 @@ interface Round {
   tiedGroups: string[][];
 }
 
+export type Runner = RunnerState & Pick<RunnerPowerExtension, "isEliminated" | "eliminatedOrder" | "attachedToPlayerId"> & {
+  athleteId: AthleteId; bonusPoints: number;
+};
+
+export interface Race {
+  raceNumber: number; boardId: BoardId; runners: Runner[];
+  activePlayerId: string; isExtraTurn: boolean;
+}
+
+export interface RaceResult {
+  raceNumber: number; race: Race; standings: string[]; points: Record<string, number>;
+}
+
 interface TournamentView {
   players: { playerId: string; team: AthleteId[]; usedAthleteIds: AthleteId[] }[];
   orderHistory: { order: string[]; rollRounds: Round[] }[];
-  raceResults: { raceNumber: number }[];
+  raceResults: RaceResult[];
 }
 
 type OrderPhase = Extract<ExtendedGamePhase, `${string}_ORDER_ROLL`>;
@@ -34,15 +50,18 @@ type Stage =
       selection?: AthleteId; confirmedIds: string[]; turnOrder: string[];
     } }
   | { phase: "RACE_ACTIVE"; game: TournamentView & {
-      race: { raceNumber: number; runners: { playerId: string; athleteId: AthleteId }[] };
+      race: Race & { pendingPrompt: ActivePowerPrompt | null; decidingPlayerId: string | null };
     } }
-  | { phase: "RACE_RESULTS" | "TOURNAMENT_PODIUM"; game: TournamentView };
+  | { phase: "RACE_RESULTS"; game: TournamentView & { dice: { groups: string[][] } | null } }
+  | { phase: "TOURNAMENT_PODIUM"; game: TournamentView & { podium: string[] } };
 
 export type Room = Stage & {
   roomCode: string;
   players: LobbyPlayer[];
   self: LobbyPlayer;
   deadline: number | null;
+  stats: TournamentStats;
+  lastTurnRoll: { playerId: string; baseRoll: number; autoRolled: boolean } | null;
 };
 
 export type RoomAt<P extends ExtendedGamePhase> = Extract<Room, { phase: P }>;
@@ -52,13 +71,14 @@ export type RevealRoom = RoomAt<RevealPhase>;
 
 export function readRoom(event: EventOf<"ROOM_STATE_SYNC">) {
   const { phase, players, roomCode } = event;
-  const { selfId, sessionToken, expiresAt, serverTime, game } = event.payload as {
+  const { selfId, sessionToken, expiresAt, serverTime, game, stats = {}, lastTurnRoll = null } = event.payload as {
     selfId: string; sessionToken?: string; serverTime: number; expiresAt: number | null; game: Stage["game"];
+    stats?: TournamentStats; lastTurnRoll?: Room["lastTurnRoll"];
   };
   const self = players.find(p => p.playerId === selfId)!;
   // Convertir el vencimiento del servidor al reloj local sin asumir que ambos relojes coinciden.
   const deadline = expiresAt === null ? null : Date.now() + expiresAt - serverTime;
-  const room = { phase, players, roomCode, self, deadline, game } as Room;
+  const room = { phase, players, roomCode, self, deadline, game, stats, lastTurnRoll } as Room;
   return { room, sessionToken };
 }
 

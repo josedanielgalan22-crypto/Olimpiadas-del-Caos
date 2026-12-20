@@ -23,8 +23,10 @@ export function Reveal({ room }: { room: RevealRoom }) {
       transition={{ duration: .28, ease: "easeOut" }}>
       <AthleteCard id={id} large summary/>
     </motion.div>
-    {room.self.isHost && <button className="button light" disabled={!ready || !card}
-      onClick={() => send({ type: "SKIP_DRAFT_REVEAL" })}><FastForward/>Omitir presentación</button>}
+    {room.self.isHost && <button className="button light" disabled={!ready || card?.cardIndex !== cardIndex}
+      onClick={() => send({ type: "SKIP_DRAFT_REVEAL" })}><FastForward/>
+      {cardIndex + 1 === draft.totalCards ? "Finalizar presentación" : "Siguiente carta"}
+    </button>}
   </main>;
 }
 

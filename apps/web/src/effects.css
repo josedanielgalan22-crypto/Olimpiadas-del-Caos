@@ -1,0 +1,47 @@
+.score-flight {
+  position: fixed; top: 0; left: 0; translate: -50% -50%; z-index: 18; opacity: 0; pointer-events: none;
+  font: 26px var(--display); color: #ffe456; paint-order: stroke; -webkit-text-stroke: 4px var(--ink);
+}
+.toast-stack {
+  position: absolute; z-index: 12; pointer-events: none; display: flex; flex-direction: column; align-items: center;
+  gap: 3px; translate: -50% calc(-100% - 28px); transition: left var(--move-time) linear, top var(--move-time) linear;
+}
+.toast-stack.below { translate: -50% 28px; flex-direction: column-reverse; }
+.track-toast {
+  z-index: 12; pointer-events: none; padding: 3px 9px; background: #ffea68; color: var(--ink);
+  text-align: center; border: 2px solid #240e4e; border-radius: 12px; box-shadow: 0 3px #19093f99;
+  font: 15px/1.05 var(--display); width: max-content; max-width: 200px; animation: rise var(--toast-time) both;
+}
+.fx-layer { z-index: 10; filter: drop-shadow(0 1px 5px #fff9); animation: flash var(--fx-time) both; }
+.fx-layer text { font: 32px var(--display); fill: white; text-anchor: middle; stroke: #351468; stroke-width: 5; paint-order: stroke; }
+.fx-layer .ping { font-size: 58px; fill: #ff9426; }
+.fx-layer .burst { animation: sprint var(--fx-time) ease-out both; }
+.fx-layer .roulette { animation: wheel var(--fx-time) ease-out both; }
+.fx-layer .dust { animation: dust var(--fx-time) both; }
+.fx-layer .orbit { animation: orbit var(--fx-time) linear both; }
+.fx-layer .shock { animation: shock var(--fx-time) both; }
+.fx-layer .block { animation: rebound var(--fx-time) both; }
+.fx-layer .score-star { animation: fly-score var(--fx-time) ease-in both; }
+.fx-layer .bite { animation: chomp var(--fx-time) both; }
+.fx-layer .fx-link { animation: tether var(--fx-time) ease-out both; transform-box: fill-box; transform-origin: center; }
+.shaken > .artwork { animation: shake .09s 5; }
+@keyframes rise {
+  0% { opacity: 0; transform: scale(.8); }
+  12%, 76% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes flash { 0%,100% { opacity: 0; } 9%,80% { opacity: 1; } }
+@keyframes sprint { from { transform: translateX(-58px) scale(.4); } to { transform: translateX(76px) scale(1.2); } }
+@keyframes wheel { from { transform: rotate(-220deg) scale(.45); } 80% { transform: rotate(20deg) scale(1.2); } }
+@keyframes orbit { to { transform: rotate(360deg); } }
+@keyframes dust { from { transform: scale(.2); } to { transform: translate(-38px,-8px) scale(1.25); } }
+@keyframes shock { from { transform: scale(.25); } to { transform: scale(1.5); opacity: .1; } }
+@keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+@keyframes rebound { 0% { transform: scale(.4); } 50% { transform: scale(1.35); } 80% { transform: scale(.9); } }
+@keyframes tether { from { transform: scale(.01); } 50% { transform: scale(1.12); } 72% { transform: scale(.92); } }
+@keyframes chomp { from { transform: translateY(-25px); } 42%,65% { transform: translateY(9px); } }
+@keyframes fly-score { 0%,35% { opacity: 0; } 45% { opacity: 1; } to { transform: translate(35px,-92px); } }
+@media (prefers-reduced-motion: reduce) {
+  .track-toast, .fx-layer, .fx-layer *, .shaken > .artwork { animation: none !important; }
+  .token { transition: none; }
+}

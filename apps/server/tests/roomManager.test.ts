@@ -73,9 +73,18 @@ function rollOrder(peers: Peer[]) {
   for (const p of peers) p.act({ type: "ROLL_ORDER_DICE" });
 }
 
+function advanceByHost(host: Peer) {
+  const count = host.all("REVEAL_CARD_SHOW").at(-1)!.totalCards;
+  for (let i = 0; i < count; i++) {
+    expect(host.all("REVEAL_CARD_SHOW").at(-1)!.cardIndex).toBe(i);
+    host.act({ type: "SKIP_DRAFT_REVEAL" });
+  }
+  expect(host.state.phase).toMatch(/_PICKING$/);
+}
+
 function pickDraft(peers: Peer[], firstPicks: AthleteId[] = []) {
   const host = peers[0]!;
-  host.act({ type: "SKIP_DRAFT_REVEAL" });
+  advanceByHost(host);
   for (const p of [...peers, ...[...peers].reverse()]) {
     expect(host.draftTurn.activePickerId).toBe(p.id);
     const athleteId = firstPicks.shift() ?? host.draftTurn.remainingPool[0] as AthleteId;
@@ -256,8 +265,12 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
     expect(a.state.phase).toBe("RACE_RESULTS");
     expect(a.data.game.players.map(p => p.usedAthleteIds.length)).toEqual([race, race]);
     expect(a.state.players.map(p => p.totalPoints)).toEqual(a.data.game.players.map(p => p.totalPoints));
+    const tie = a.events.at(-1)?.type === "ORDER_ROLL_PROMPT";
     for (const p of [a, b]) p.act({ type: "PING_ALIVE" });
-    if (a.data.expiresAt === Date.now() + 10_000) tick(10_000); // Desempate de podio.
+    if (tie) tick(10_000);
+    const playback = a.data.expiresAt! - Date.now() - 5_000;
+    expect(playback).toBeGreaterThanOrEqual(0);
+    tick(playback);
     tick(4_999);
     expect(a.state.phase).toBe("RACE_RESULTS");
     tick(1);
@@ -273,6 +286,7 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
   expect(a.all("AFK_WARNING")).toHaveLength(0);
   expect(() => b.act({ type: "REQUEST_REMATCH" })).toThrow();
   a.act({ type: "REQUEST_REMATCH" });
+  expect(b.state.payload).toMatchObject({ stats: {} });
   expect(b.state).toMatchObject({ phase: "LOBBY", players: [{ totalPoints: 0 }, { totalPoints: 0 }] });
   a.act({ type: "START_MATCH" });
   expect(b.state.phase).toBe("DRAFT_1_ORDER_ROLL");
@@ -282,6 +296,27 @@ it("limita la duración del nombre y resumen entre 4200 y 8500 ms, incluyendo el
   expect(revealDurationMs({ name: "A", ttsSummary: "B" })).toBe(4200);
   expect(revealDurationMs({ name: "Pato", ttsSummary: "a".repeat(34) })).toBe(5000);
   expect(revealDurationMs({ name: "Pato", ttsSummary: "a".repeat(100) })).toBe(8500);
+});
+
+it("avanzar una carta sustituye su alarma, sincroniza la siguiente y solo la última abre el draft", () => {
+  const { a, b } = start();
+  rollOrder([a, b]);
+  const old = a.data.expiresAt!;
+  tick(old - Date.now() - 100);
+  a.act({ type: "SKIP_DRAFT_REVEAL" });
+  const second = b.all("REVEAL_CARD_SHOW").at(-1)!;
+  expect(second.cardIndex).toBe(1);
+  expect(b.all("REVEAL_SKIPPED")).toHaveLength(0);
+  expect(a.data.expiresAt).toBe(Date.now() + revealDurationMs(athletes.find(p => p.id === second.athleteId)!));
+  tick(100);
+  expect(b.all("REVEAL_CARD_SHOW")).toHaveLength(2);
+  tick(b.data.expiresAt! - Date.now());
+  expect(b.all("REVEAL_CARD_SHOW").at(-1)?.cardIndex).toBe(2);
+  a.act({ type: "SKIP_DRAFT_REVEAL" });
+  expect(b.state.phase).toBe("DRAFT_1_REVEAL");
+  a.act({ type: "SKIP_DRAFT_REVEAL" });
+  expect(b.state.phase).toBe("DRAFT_1_PICKING");
+  expect(b.all("REVEAL_SKIPPED")).toHaveLength(1);
 });
 
 function advanceReveal(peer: Peer, draftNumber: 1 | 2) {
@@ -421,7 +456,7 @@ it("resuelve el último dado pendiente al salir el host y recompone el snake sin
   a.act({ type: "LEAVE_MATCH" });
   expect(b.state.phase).toBe("DRAFT_1_REVEAL");
   expect(b.data.game).toMatchObject({ hostId: b.id });
-  b.act({ type: "SKIP_DRAFT_REVEAL" });
+  advanceByHost(b);
   const original = b.draftTurn.remainingPool;
   expect(original).toHaveLength(6);
   b.act({ type: "CONFIRM_DRAFT_PICK", athleteId: "ath_02" });
@@ -434,7 +469,7 @@ it("resuelve el último dado pendiente al salir el host y recompone el snake sin
     p.act({ type: "CONFIRM_DRAFT_PICK", athleteId: c.draftTurn.remainingPool[0] as AthleteId });
   }
   rollOrder([c, d]);
-  c.act({ type: "SKIP_DRAFT_REVEAL" });
+  advanceByHost(c);
   expect(c.draftTurn.remainingPool.every(id => !original.includes(id))).toBe(true);
   expect(d.all("MATCH_ABORTED")).toHaveLength(0);
 });

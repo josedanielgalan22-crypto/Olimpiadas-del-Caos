@@ -291,12 +291,15 @@ export function transition(state: TournamentState, action: TournamentAction, rng
       if (state.phase !== "DRAFT_1_REVEAL" && state.phase !== "DRAFT_2_REVEAL") break;
       const { draft } = state;
       const cardIndex = state.cardIndex + 1;
-      if (action.type === "SKIP_DRAFT_REVEAL") {
-        if (action.playerId !== hostId) throw new Error("Solo el anfitrión puede omitir la presentación");
-        serverEvents.push({ type: "REVEAL_SKIPPED", draftNumber: draft.draftNumber });
-      } else if (cardIndex < draft.pool.length) {
+      if (action.type === "SKIP_DRAFT_REVEAL" && action.playerId !== hostId) {
+        throw new Error("Solo el anfitrión puede avanzar la presentación");
+      }
+      if (cardIndex < draft.pool.length) {
         serverEvents.push(revealCard(draft, cardIndex));
         return done({ phase: state.phase, draft, cardIndex });
+      }
+      if (action.type === "SKIP_DRAFT_REVEAL") {
+        serverEvents.push({ type: "REVEAL_SKIPPED", draftNumber: draft.draftNumber });
       }
       return done({ phase: `DRAFT_${draft.draftNumber}_PICKING`, draft });
     }

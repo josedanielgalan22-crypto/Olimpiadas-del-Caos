@@ -45,8 +45,9 @@ export function cancelSpeech() {
 export function announceAthlete(athlete: { name: string; ttsSummary: string }, cardKey: string) {
   const synth = speech();
   if (!synth) return;
-  // La cola nativa deja terminar cada frase aunque una voz sea más lenta que el reloj de la sala.
-  narration ??= new AbortController();
+  // Invalida también las solicitudes de voz que aún esperan el bloqueo de otra pestaña.
+  cancelSpeech();
+  narration = new AbortController();
   const { signal } = narration;
   const speak = () => {
     if (signal.aborted) return;

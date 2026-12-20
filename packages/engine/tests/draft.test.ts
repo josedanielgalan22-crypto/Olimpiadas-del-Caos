@@ -33,7 +33,7 @@ test.each([2, 3, 4, 5, 6])("doble draft con %i jugadores, N×2 por pool y cuatro
   }
 });
 
-test("solo el anfitrión inicia y omite la presentación, las cartas se muestran una a una", () => {
+test("solo el anfitrión inicia y avanza la presentación de una en una", () => {
   const lobby = createTournament(["a", "b"], "b");
   expect(() => transition(lobby, { type: "START_MATCH", playerId: "a" }, sequence())).toThrow(/anfitrión/);
   const start = transition(lobby, { type: "START_MATCH", playerId: "b" }, sequence()).state;
@@ -45,7 +45,7 @@ test("solo el anfitrión inicia y omite la presentación, las cartas se muestran
   ]);
   expect(() => transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence())).toThrow(/anfitrión/);
   const skip = transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "b" }, sequence());
-  expect(skip.serverEvents).toEqual([{ type: "REVEAL_SKIPPED", draftNumber: 1 }]);
+  expect(skip.serverEvents).toMatchObject([{ type: "REVEAL_CARD_SHOW", cardIndex: 1 }]);
   let current: TournamentState = state;
   for (let cardIndex = 1; cardIndex < 4; cardIndex++) {
     const next = transition(current, { type: "NEXT_REVEAL_CARD" }, sequence());
@@ -54,14 +54,17 @@ test("solo el anfitrión inicia y omite la presentación, las cartas se muestran
     }]);
     current = next.state;
   }
-  expect(transition(current, { type: "NEXT_REVEAL_CARD" }, sequence()).state).toEqual(skip.state);
+  const end = transition(current, { type: "SKIP_DRAFT_REVEAL", playerId: "b" }, sequence());
+  expect(end.serverEvents).toEqual([{ type: "REVEAL_SKIPPED", draftNumber: 1 }]);
+  expect(transition(current, { type: "NEXT_REVEAL_CARD" }, sequence()).state).toEqual(end.state);
 });
 
 test("el draft respeta el turno, el bloqueo de carta y el auto-pick a los 25 segundos", () => {
   const start = transition(createTournament(["a", "b"]), { type: "START_MATCH", playerId: "a" }, sequence());
   const reveal = transition(start.state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(1, 4, 3, 2, 1, 0));
-  const skip = transition(reveal.state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence());
-  const state = atPhase(skip.state, "DRAFT_1_PICKING");
+  let current = reveal.state;
+  for (let i = 0; i < 4; i++) current = transition(current, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence()).state;
+  const state = atPhase(current, "DRAFT_1_PICKING");
   expect(pendingAction(state)).toEqual({ type: "DRAFT_PICK_TIMEOUT", playerIds: ["b"], timeoutSeconds: 25 });
   const athleteId = state.draft.pool[2]!;
   const wrong = { type: "CONFIRM_DRAFT_PICK", playerId: "a", athleteId } as const;
@@ -108,7 +111,7 @@ test("torneo completo con órdenes independientes, cuatro alineaciones, inversi�
   const second: AthleteId[] = ["ath_24", "ath_25", "ath_26", "ath_27", "ath_28", "ath_29", "ath_33", "ath_34"];
   for (const rolls of [[1, 2, 3, 4, ...poolDraws(first)], [2, 4, 1, 3, ...poolDraws(second, first)]]) {
     state = transition(state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(...rolls)).state;
-    state = transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence()).state;
+    for (let i = 0; i < 8; i++) state = transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence()).state;
     for (let pick = 0; pick < 8; pick++) state = transition(state, { type: "DRAFT_PICK_TIMEOUT" }, minimum).state;
   }
   state = transition(state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(6, 5, 4, 3)).state;

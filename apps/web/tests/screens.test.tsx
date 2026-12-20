@@ -24,7 +24,7 @@ const a = {
   isHost: true, connected: true, totalPoints: 0, lastInteractionAt: 0,
 };
 const b = { ...a, playerId: "b", name: "Bea", isHost: false };
-const base = { roomCode: "AZUL", self: a, players: [a, b], deadline: Date.now() + 10_000 };
+const base = { roomCode: "AZUL", self: a, players: [a, b], deadline: Date.now() + 10_000, stats: {}, lastTurnRoll: null };
 const game = { raceResults: [], orderHistory: [], players: [a, b].map(({ playerId }) =>
   ({ playerId, team: [], usedAthleteIds: [] })) };
 
@@ -53,10 +53,14 @@ it("reserva la omisión al anfitrión y usa la ruta de arte del catálogo", () =
   const room: RevealRoom = { ...base, phase: "DRAFT_1_REVEAL", game: { ...game, cardIndex: 0,
     draft: { draftNumber: 1, totalCards: 4, revealed: ["ath_01"] } } };
   const html = renderToStaticMarkup(<Reveal room={room}/>);
-  expect(html).toContain("Omitir presentación");
+  expect(html).toContain("Siguiente carta");
+  const last = { ...room, game: { ...room.game, cardIndex: 3,
+    draft: { ...room.game.draft, revealed: [...room.game.draft.revealed, "ath_02", "ath_03", "ath_04"] } } } satisfies RevealRoom;
+  expect(renderToStaticMarkup(<Reveal room={last}/>)).toContain("Finalizar presentación");
+  expect(renderToStaticMarkup(<Reveal room={{ ...last, self: b }}/>)).not.toContain("Finalizar presentación");
   expect(html).toContain("/assets/athletes/ath_01.png");
   expect(html).toContain("1 / 4");
-  expect(renderToStaticMarkup(<Reveal room={{ ...room, self: b }}/>)).not.toContain("Omitir presentación");
+  expect(renderToStaticMarkup(<Reveal room={{ ...room, self: b }}/>)).not.toContain("Siguiente carta");
 });
 
 it("conserva el pool completo, la tarjeta de equipo y los banners de turno", () => {
@@ -98,7 +102,9 @@ it("ofrece el mismo detalle de zoom y separa los controles de confirmación y le
 it("indica tablero, puntuación y sello USADO en la selección de la segunda carrera", () => {
   const room: RoomAt<"RACE_LINEUP_SELECT"> = {
     ...base, phase: "RACE_LINEUP_SELECT", game: {
-      ...game, raceResults: [{ raceNumber: 1 }], turnOrder: ["b", "a"], confirmedIds: ["b"],
+      ...game, raceResults: [{ raceNumber: 1, standings: [], points: {}, race: {
+        raceNumber: 1, boardId: "board_normal", runners: [], activePlayerId: "a", isExtraTurn: false,
+      } }], turnOrder: ["b", "a"], confirmedIds: ["b"],
       players: [{ playerId: "a", team: ["ath_01", "ath_02", "ath_03", "ath_04"], usedAthleteIds: ["ath_02"] }],
     },
   };

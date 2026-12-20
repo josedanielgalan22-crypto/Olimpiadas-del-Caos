@@ -95,7 +95,7 @@ it("pausa el aviso local en la presentación y lo retira al registrar una intera
   expect(state().warning).toBeNull();
 });
 
-it("encola frases completas sin cortar la anterior y respeta silencio y omisión", () => {
+it("cancela antes de narrar la nueva carta y respeta silencio y finalización", () => {
   vi.stubGlobal("window", { speechSynthesis: synth, SpeechSynthesisUtterance: Voice });
   vi.stubGlobal("SpeechSynthesisUtterance", Voice);
   unlockAudio();
@@ -110,7 +110,10 @@ it("encola frases completas sin cortar la anterior y respeta silencio y omisión
   const next = { ...card, cardIndex: 1, athleteId: "ath_02" };
   receive(next);
   expect(synth.speak).toHaveBeenCalledTimes(2);
-  expect(synth.cancel).not.toHaveBeenCalled();
+  expect(synth.cancel).toHaveBeenCalledOnce();
+  expect(synth.cancel.mock.invocationCallOrder[0]).toBeLessThan(synth.speak.mock.invocationCallOrder[1]!);
+  expect(synth.speak.mock.calls[1]![0].text).toBe(athletes[1]!.name + ". " + athletes[1]!.ttsSummary);
+  synth.cancel.mockClear();
   toggleMute();
   expect(synth.cancel).toHaveBeenCalledOnce();
   receive({ ...card, cardIndex: 2, athleteId: "ath_03" });
@@ -123,17 +126,36 @@ it("encola frases completas sin cortar la anterior y respeta silencio y omisión
   expect(state().card).toBeNull();
 });
 
-it("deja terminar la última locución al abrir la selección de draft", () => {
+it("cancela la última locución al abrir la selección de draft por tiempo", () => {
   vi.stubGlobal("window", { speechSynthesis: synth, SpeechSynthesisUtterance: Voice });
   vi.stubGlobal("SpeechSynthesisUtterance", Voice);
   sync("DRAFT_2_REVEAL");
   receive({ ...card, draftNumber: 2, cardIndex: 3 });
   vi.advanceTimersByTime(8500);
   sync("DRAFT_2_PICKING", { game: { draft: { remainingPool: [] } } });
-  expect(synth.cancel).not.toHaveBeenCalled();
+  expect(synth.cancel).toHaveBeenCalledOnce();
   expect(state().card).toBeNull();
   toggleMute();
   expect(synth.cancel).toHaveBeenCalledOnce();
+});
+
+it("une cada lote con su vista privada, reproduce desde la posición previa y limpia la pista si se cancela", () => {
+  const game = (position: number) => ({ race: { activePlayerId: "a", runners: [{ playerId: "a", position }] } });
+  sync("RACE_ACTIVE", { game: game(0) });
+  receive({ type: "ANIMATION_BATCH", steps: [
+    { stepId: "1", kind: "DICE_ROLLED", actorPlayerId: "a", diceValues: [4], toastText: "4", feedText: "4" },
+    { stepId: "2", kind: "RUNNER_MOVED", actorPlayerId: "a", fromTile: 0, toTile: 4, toastText: "+4", feedText: "+4" },
+  ] });
+  sync("RACE_ACTIVE", { game: game(4) });
+  expect(state().playback.runners?.[0]?.position).toBe(0);
+  vi.advanceTimersByTime(700);
+  expect(state().playback.runners?.[0]?.position).toBe(1);
+  sync("RACE_ACTIVE", { game: game(4) });
+  expect(state().playback.runners?.[0]?.position).toBe(1);
+  receive({ type: "MATCH_ABORTED", reason: "NOT_ENOUGH_PLAYERS", message: "Partida cancelada" });
+  sync("MATCH_ABORTED");
+  expect(vi.getTimerCount()).toBe(0);
+  expect(state().playback.feed).toEqual([]);
 });
 
 it("la presentación sigue el evento del servidor sin requerir síntesis disponible", () => {

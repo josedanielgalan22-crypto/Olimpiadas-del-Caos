@@ -1,5 +1,5 @@
 import { pendingAction, type TournamentAction, type TournamentState } from "@olimpiadas/engine";
-import { athletes, uiTheme } from "@olimpiadas/shared";
+import { athletes, stepDurationMs, uiTheme, type AnimationStep } from "@olimpiadas/shared";
 
 const { afkWarning, afkKick } = uiTheme.sessionTimeoutsSeconds;
 const resultsMs = 5_000;
@@ -60,6 +60,8 @@ export class SessionTimers {
   private readonly reservations = new Map<string, number>();
   private alarm?: ReturnType<typeof setTimeout>;
   private running = false;
+  private playbackEndsAt = 0;
+  private toastEndsAt = 0;
 
   constructor(private readonly wake: () => void) {}
 
@@ -83,8 +85,22 @@ export class SessionTimers {
     this.reservations.delete(playerId);
   }
 
-  transition(before: TournamentState | null, after: TournamentState | null, action: TournamentAction | null, now: number) {
+  transition(before: TournamentState | null, after: TournamentState | null, action: TournamentAction | null,
+    now: number, steps: AnimationStep[] = []) {
     const next = deadlineFor(after, now);
+    // Los lotes se reproducen en serie aunque una decisión o desempate se resuelva de inmediato.
+    // Solo se aplaza la salida de resultados. El plazo de una acción humana sigue siendo el original.
+    if (after?.phase !== "RACE_ACTIVE" && after?.phase !== "RACE_RESULTS") {
+      this.playbackEndsAt = this.toastEndsAt = 0;
+    }
+    for (const step of steps) {
+      const start = Math.max(now, this.playbackEndsAt);
+      this.playbackEndsAt = start + stepDurationMs(step);
+      this.toastEndsAt = start + uiTheme.animationTimingsMs.toastDuration;
+    }
+    if (next?.action.type === "ADVANCE_RESULTS") {
+      next.expiresAt = Math.max(now, this.playbackEndsAt, this.toastEndsAt) + resultsMs;
+    }
     const old = this.deadline;
     if (next && old && before && after && action && old.action.type === next.action.type &&
         next.action.type !== "POWER_DECISION_TIMEOUT" && sameWindow(before, after, action)) {

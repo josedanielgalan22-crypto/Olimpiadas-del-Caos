@@ -39,7 +39,7 @@ export function twoPlayerLineup() {
   const second: AthleteId[] = ["ath_23", "ath_29", "ath_14", "ath_36"];
   for (const draws of [poolDraws(first), poolDraws(second, first)]) {
     state = transition(state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(6, 1, ...draws)).state;
-    state = transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence()).state;
+    for (let i = 0; i < 4; i++) state = transition(state, { type: "SKIP_DRAFT_REVEAL", playerId: "a" }, sequence()).state;
     for (let pick = 0; pick < 4; pick++) {
       state = transition(state, { type: "DRAFT_PICK_TIMEOUT" }, minimum).state;
     }

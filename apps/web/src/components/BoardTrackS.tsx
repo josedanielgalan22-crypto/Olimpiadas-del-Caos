@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ArrowLeftRight, Skull, X } from "lucide-react";
+import { boards, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
+import type { Race } from "../store/room.js";
+import type { Playback } from "../services/animationQueue.js";
+import { Artwork, athleteById } from "./AthleteCard.js";
+import { asPercent, places, tilePoint, viewBox } from "./trackLayout.js";
+import { FxLayer } from "./FxLayer.js";
+
+export function playerColor(player?: LobbyPlayer) {
+  return uiTheme.lobbyCosmetics.colors.find(c => c.id === player?.colorId)?.hex ?? "#7258cf";
+}
+
+export function BoardTrackS({ race, players, playback }: {
+  race: Race; players: LobbyPlayer[]; playback: Playback;
+}) {
+  const board = boards.find(b => b.boardId === race.boardId)!;
+  const { step, toasts, originId } = playback;
+  const runners = playback.runners ?? race.runners;
+  const tokens = places(runners);
+  const out = runners.filter(r => r.isEliminated);
+  const [detail, show] = useState<number | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const current = step?.actorPlayerId ?? race.activePlayerId;
+  const focus = tokens.find(p => p.runner.playerId === current || p.attached?.playerId === current)?.runner.position;
+  const player = (id: string) => players.find(p => p.playerId === id);
+  const tile = (n: number) => uiTheme.tiles[n === board.startIndex ? "START" : n === board.finishIndex ? "FINISH" :
+    board.specialTiles.find(t => t.index === n)?.type ?? "NORMAL"];
+  const warp = board.specialTiles.find(t => t.type === "WARP");
+  useEffect(() => {
+    const el = viewport.current;
+    if (el && focus !== undefined && el.scrollWidth > el.clientWidth) {
+      const center = tilePoint(focus).x / 1100 * el.scrollWidth;
+      el.scrollTo({ left: center - el.clientWidth / 2, behavior: "smooth" });
+    }
+  }, [focus]);
+  useEffect(() => { show(null); }, [race.activePlayerId]);
+
+  return <section className="track-shell" aria-label={board.name}>
+    <div className="track-viewport" ref={viewport}>
+      <div className="track" style={{ "--move-time": uiTheme.animationTimingsMs.stepMovePerTile + "ms",
+        "--toast-time": uiTheme.animationTimingsMs.toastDuration + "ms" } as CSSProperties}>
+        <svg className="track-lines" viewBox={viewBox} preserveAspectRatio="none" aria-hidden>
+          <path d="M60 82H1024C1110 82 1110 222 1024 222H76C-10 222 -10 362 76 362H1040"
+            fill="none" stroke="#8466ec" strokeWidth="17"/>
+          <path d="M60 82H1024C1110 82 1110 222 1024 222H76C-10 222 -10 362 76 362H1040"
+            fill="none" stroke="#e9e3ff" strokeWidth="3" strokeDasharray="9 8"/>
+          <path d="M1075 144l13 16 11 -16 M2 284l11 16 13 -16" stroke="#ffda40" strokeWidth="6" fill="none"/>
+          {warp && <g className="warp-line" stroke="#dfb3ff" strokeWidth="5" fill="none" strokeLinecap="round">
+            <path strokeDasharray="1 12" d={"M" + tilePoint(warp.index).x + " 195 Q605 84 " + tilePoint(warp.targetIndex).x + " 195"}/>
+            <path d="M262 171l-12 15 21 3"/>
+          </g>}
+        </svg>
+        {Array.from({ length: board.finishIndex + 1 }, (_, n) => {
+          const t = tile(n);
+          return <button key={n} className={"track-tile" + (t.icon ? " special" : "")}
+            aria-label={"Casilla " + n + " " + t.label} title={t.tooltip} aria-pressed={detail === n}
+            onClick={() => show(detail === n ? null : n)}
+            style={{ ...asPercent(tilePoint(n)), backgroundColor: t.bgColor, borderColor: t.borderColor, color: t.textColor }}>
+            <b>{n}</b>{t.icon && <><span>{t.icon}</span><small>{t.label}</small></>}
+          </button>;
+        })}
+        {tokens.map(({ runner: r, index, crowded, attached, x, y }) => {
+          const owner = player(r.playerId);
+          const active = r.playerId === current;
+          const shake = step?.fxId === "FX_PUSH_BACK" && step.targetPlayerIds?.includes(r.playerId);
+          const theme = uiTheme.archetypes[athleteById(r.athleteId).archetype];
+          return <div key={r.playerId} id={"runner-" + r.playerId} className={["token", crowded && "small", active && "active",
+            r.isTripped && "tripped", shake && "shaken"].filter(Boolean).join(" ")}
+            aria-label={(owner?.name ?? "") + " · " + athleteById(r.athleteId).name + " · " + r.position}
+            style={{ ...asPercent({ x, y }), zIndex: 8 - index, borderColor: playerColor(owner), backgroundColor: theme.bg }}>
+            <Artwork id={r.athleteId}/>
+            {r.isTripped && <span className="token-state" aria-label="Tropezado">💫</span>}
+            {attached && <span id={"runner-" + attached.playerId} className="attached" aria-label={"Garrapata pegada a " + owner?.name}>
+              <Artwork id={attached.athleteId}/>
+            </span>}
+            {r.finished && <span className="token-state">{r.finishRank}º</span>}
+            {!step && race.isExtraTurn && active && <span className="token-state" aria-label="Turno extra">⚡</span>}
+          </div>;
+        })}
+        {step && <FxLayer key={step.stepId} step={step} tokens={tokens} originId={originId}/>}
+        {tokens.map(({ runner, attached, x, y }) => {
+          const messages = toasts.filter(t => t.actorPlayerId === runner.playerId || t.actorPlayerId === attached?.playerId);
+          if (!messages.length) return null;
+          const below = y < 115;
+          return <div key={runner.playerId} className={"toast-stack" + (below ? " below" : "")}
+            style={{ top: y / 4.2 + "%", left: "clamp(103px, " + x / 11 + "%, 100% - 103px)" }}>
+            {messages.map(t => <span key={t.stepId} className="track-toast">{t.toastText}</span>)}
+          </div>;
+        })}
+      </div>
+    </div>
+    {out.length > 0 && <aside className="retired">
+      <strong><Skull size={17}/>Eliminados</strong>
+      {out.map(r => <div key={r.playerId}><Artwork id={r.athleteId}/>{player(r.playerId)?.name}</div>)}
+    </aside>}
+    {detail !== null ? <div className="tile-detail" role="status">
+      <b>{detail} {tile(detail).icon}</b>
+      <span>{tile(detail).tooltip} {runners.filter(r => r.position === detail && !r.isEliminated)
+        .sort((a, b) => a.lastPositionSeq - b.lastPositionSeq).map(r => player(r.playerId)?.name).join(" · ")}</span>
+      <button onClick={() => show(null)} aria-label="Cerrar detalle"><X size={19}/></button>
+    </div> : <div className="scroll-hint"><ArrowLeftRight size={16}/>Desliza la pista · Toca una casilla para ver su efecto</div>}
+  </section>;
+}

@@ -6,7 +6,9 @@ import { Home } from "./screens/Home.js";
 import { Lobby } from "./screens/Lobby.js";
 import { Order } from "./screens/Order.js";
 import { Draft, Reveal } from "./screens/Draft.js";
-import { Aborted, Lineup, Placeholder, RacePreview } from "./screens/Race.js";
+import { Aborted, Lineup } from "./screens/Race.js";
+import { Stadium } from "./screens/Stadium.js";
+import { TournamentPodium } from "./screens/Results.js";
 import { send, useGame, useReady } from "./store/gameStore.js";
 import { unlockAudio } from "./services/tts.js";
 import type { Room } from "./store/room.js";
@@ -24,9 +26,9 @@ function Screen({ room }: { room: Room | null }) {
     case "DRAFT_2_PICKING": return <Draft room={room}/>;
     case "RACE_LINEUP_SELECT": return <Lineup room={room}/>;
     case "MATCH_ABORTED": return <Aborted/>;
-    case "RACE_ACTIVE": return <RacePreview room={room}/>;
-    case "RACE_RESULTS":
-    case "TOURNAMENT_PODIUM": return <Placeholder podium={room.phase === "TOURNAMENT_PODIUM"}/>;
+    case "RACE_ACTIVE":
+    case "RACE_RESULTS": return <Stadium room={room}/>;
+    case "TOURNAMENT_PODIUM": return <TournamentPodium room={room}/>;
   }
 }
 
@@ -113,7 +115,7 @@ export function App() {
   return <div className={room ? "app playing" : "app"} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
     <div className="scene" aria-hidden/>
     <Toolbar key={room?.roomCode} room={room}/>
-    <Screen key={phase} room={room}/>
+    <Screen key={phase === "RACE_RESULTS" ? "RACE_ACTIVE" : phase} room={room}/>
     <Toast/>
     {warning && warning.pausedAt === undefined && <Warning until={warning.until}/>}
   </div>;
