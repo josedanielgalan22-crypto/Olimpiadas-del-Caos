@@ -22,7 +22,7 @@ function frame(race: RaceState, stage: TurnFrame["stage"]): TurnFrame {
   return {
     activePlayerId, isExtraTurn, raceNumber, lastGlobalBaseRoll, lastGlobalFinalMove,
     startingGaps: race.runners.filter(isActive).map(r => r.position - start),
-    stage, calls: [], rollRequested: false, baseRoll: null, calculatedMove: 0,
+    stage, calls: [], reactionKeys: [], rollRequested: false, baseRoll: null, calculatedMove: 0,
     isReactiveMove: false, ignoreModifiers: false, skipRoll: false, tileTriggersThisTurn: 0,
     dice: [], stopped: false, stolen: false, ignoreTile: false,
   };
@@ -68,32 +68,6 @@ function modifyRoll(runtime: PowerRuntime) {
   turn.calculatedMove = Math.max(0, turn.calculatedMove);
 }
 
-function move(runtime: PowerRuntime) {
-  const { active, actor, turn, race } = runtime;
-  const destination = actor.position + turn.calculatedMove;
-  const passed = active.filter(r => r.position > actor.position && r.position < destination)
-    .sort((a, b) => a.position - b.position || a.lastPositionSeq - b.lastPositionSeq);
-  for (const rival of passed) {
-    runtime.fire("ON_PASS_PLAYER", [rival, actor], rival);
-    if (turn.stopped || raceIsOver(race)) break;
-  }
-  if (!raceIsOver(race) && turn.calculatedMove > 0) {
-    runtime.move([{ playerId: actor.playerId, toTile: actor.position + turn.calculatedMove }]);
-  }
-}
-
-function shareTile(runtime: PowerRuntime) {
-  const { actor, active, turn } = runtime;
-  if (actor.position === 0 || !turn.calculatedMove) return;
-  const others = active.filter(r => r !== actor && r.position === actor.position)
-    .sort((a, b) => a.lastPositionSeq - b.lastPositionSeq);
-  if (!others.length) return;
-  // La Mofeta afecta a quien aterriza. La Garrapata puede adherirse en ambos sentidos.
-  const owners = active.filter(r => others.includes(r) || (r === actor && definition(r).scope === "SELF"));
-  turn.calls = runtime.calls("ON_SHARE_TILE", owners)
-    .map(call => ({ ...call, targetId: call.ownerId === actor.playerId ? others[0]!.playerId : actor.playerId }));
-}
-
 function closeRace(runtime: PowerRuntime) {
   const { race, active } = runtime;
   const arrived = race.runners.filter(r => r.finished).length;
@@ -127,6 +101,10 @@ function run(
   // Cada punto de espera conserva la fase y las invocaciones aún sin resolver.
   pipeline: while (!raceIsOver(race)) {
     const { turn, actor } = runtime;
+    if (actor.isEliminated) {
+      turn.calls = [];
+      turn.stage = "END";
+    }
     if (turn.calls.length) {
       runtime.invoke(turn.calls[0]!);
       if (race.pendingPrompt) break;
@@ -195,12 +173,12 @@ function run(
         turn.stage = "MOVE";
         break;
       case "MOVE":
-        move(runtime);
-        turn.stage = actor.finished ? "END" : "ON_SHARE_TILE";
+        runtime.walk();
+        turn.stage = isActive(actor) ? "ON_SHARE_TILE" : "END";
         break;
       case "ON_SHARE_TILE":
         turn.stage = "ON_LAND";
-        shareTile(runtime);
+        turn.calls = runtime.shareCalls();
         break;
       case "ON_LAND":
         runtime.fire("ON_LAND", [actor]);

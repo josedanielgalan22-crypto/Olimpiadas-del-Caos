@@ -68,17 +68,125 @@ test("si Garrapata está en la misma casilla muere también y el superviviente o
   expect(raceStandings(result.race.runners)).toEqual(["d", "a", "c", "b"]);
 });
 
-test("Urraca y Buitre actualizan la secuencia, sin BONUS_PT, RESET_START ni arrastrar a Garrapata", () => {
+test("Urraca arrastra a Garrapata y Buitre avanza, sin activar BONUS_PT ni RESET_START", () => {
   const race = raceOf(["ath_36", "ath_26", "ath_27", "ath_19"], [0, 5, 21, 5], "board_chaos");
   race.runners[3]!.attachedToPlayerId = "b";
   const result = resolveTurn(race, sequence(1));
-  expect(positions(result)).toEqual([0, 6, 23, 5]);
-  expect(result.race.runners.slice(1, 3).map(r => r.lastPositionSeq)).toEqual([1, 2]);
-  expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED").map(s => s.athleteId)).toEqual(["ath_26", "ath_27"]);
+  expect(positions(result)).toEqual([0, 6, 23, 6]);
+  expect(result.race.runners.slice(1).map(r => r.lastPositionSeq)).toEqual([1, 3, 2]);
+  expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED").map(s => s.athleteId))
+    .toEqual(["ath_26", "ath_19", "ath_27"]);
   expect(result.steps.some(s => s.kind === "TILE_TRIGGERED" || s.kind === "POINTS_AWARDED")).toBe(false);
 });
 
-test("dos cruces reactivos cierran la carrera sin encadenar nuevas reacciones", () => {
+test("al salir un 1 el Buitre adelanta al Erizo y tropieza sin activar el WARP de la 12", () => {
+  const result = roll(["ath_36", "ath_14", "ath_27"], [1], [0, 11, 10], "board_chaos");
+  expect(result.race.runners[2]).toMatchObject({ position: 12, isTripped: true });
+  expect(result.race.lastGlobalFinalMove).toBe(1);
+  expect(result.steps.map(s => s.kind)).not.toContain("TILE_TRIGGERED");
+  expect(result.steps.filter(s => s.kind === "RUNNER_TRIPPED")).toMatchObject([{ actorPlayerId: "c" }]);
+});
+
+test("la Urraca adelanta al Erizo que llegó antes a su casilla y el Buitre reacciona una sola vez", () => {
+  const result = roll(["ath_36", "ath_14", "ath_26", "ath_27"], [1], [0, 5, 5, 9]);
+  expect(positions(result)).toEqual([0, 5, 6, 11]);
+  expect(result.race.runners[2]?.isTripped).toBe(true);
+  expect(result.race.lastGlobalFinalMove).toBe(0);
+  expect(result.steps.map(s => [s.kind, s.actorPlayerId])).toEqual([
+    ["DICE_ROLLED", "a"], ["POWER_TRIGGERED", "c"], ["RUNNER_MOVED", "c"],
+    ["POWER_TRIGGERED", "b"], ["RUNNER_TRIPPED", "c"],
+    ["POWER_TRIGGERED", "d"], ["RUNNER_MOVED", "d"],
+  ]);
+  expect(result.steps[5]?.targetPlayerIds).toEqual(["c"]);
+  expect(result.pendingPrompt).toBeNull();
+});
+
+test("Erizo corta el avance de Perro Eco y activa Buitre e Hiena aunque la tirada sea larga", () => {
+  const race = raceOf(["ath_36", "ath_14", "ath_30", "ath_27", "ath_29"], [0, 9, 8, 15, 20]);
+  race.lastGlobalBaseRoll = 5;
+  const result = resolveTurn(race, sequence(5));
+  expect(positions(result)).toEqual([5, 9, 10, 17, 22]);
+  expect(result.race.runners[2]?.isTripped).toBe(true);
+  expect(result.race.lastGlobalFinalMove).toBe(5);
+  expect(result.steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.actorPlayerId))
+    .toEqual(["c", "d", "e", "a"]);
+});
+
+test("la Hormiga atraída por Sapo cruza al Erizo sin frenar ni tropezar antes de su primer turno", () => {
+  const result = answer(roll(["ath_20", "ath_14", "ath_24", "ath_29"], [], [10, 5, 2, 0]), "c");
+  expect(positions(result)).toEqual([10, 5, 10, 0]);
+  expect(result.race.runners[2]?.isTripped).toBe(false);
+  expect(result.steps.some(s => s.fxId === "FX_SHIELD_BLOCK" && s.actorPlayerId === "c")).toBe(true);
+  expect(result.steps.map(s => s.kind)).not.toContain("RUNNER_TRIPPED");
+});
+
+test("el Tiburón residente elimina solo al rival que llega por reacción y cobra una vez", () => {
+  const result = roll(["ath_36", "ath_31", "ath_28", "ath_33"], [6], [0, 8, 6, 8]);
+  expect(result.race.runners[2]).toMatchObject({ position: 8, isEliminated: true, eliminatedOrder: 1 });
+  expect(result.race.runners[3]?.isEliminated).toBe(false);
+  expect(result.race.runners[1]?.bonusPoints).toBe(1);
+  expect(result.steps.filter(s => s.kind === "RUNNER_ELIMINATED"))
+    .toMatchObject([{ actorPlayerId: "b", targetPlayerIds: ["c"] }]);
+  expect(result.race.activePlayerId).toBe("b");
+});
+
+test("el Cuervo que se intercambia y cae sobre Tiburón queda eliminado antes de tirar", () => {
+  const result = answer(roll(["ath_22", "ath_36", "ath_31", "ath_14"], [], [1, 9, 9, 4]), true);
+  expect(result.race.runners[0]).toMatchObject({ isEliminated: true, isTripped: false, position: 9 });
+  expect(result.race.activePlayerId).toBe("b");
+  expect(result.steps.map(s => s.kind)).not.toContain("DICE_ROLLED");
+});
+
+test("el mordisco reactivo puede cerrar la carrera y START sigue a salvo de un empujón", () => {
+  const end = roll(["ath_31", "ath_28"], [6], [4, 2]);
+  expect(end.race.runners[0]).toMatchObject({ position: 4, finishRank: 1, bonusPoints: 1 });
+  expect(end.race.turn).toBeNull();
+  const safe = roll(["ath_16", "ath_31", "ath_36"], [2], [0, 0, 2]);
+  expect(safe.race.runners[2]).toMatchObject({ position: 0, isEliminated: false });
+  expect(safe.race.runners[1]?.bonusPoints).toBe(0);
+});
+
+test("un contacto reactivo no abre un segundo prompt ni repite la cadena al reanudar POST_ROLL", () => {
+  const paused = roll(["ath_03", "ath_14", "ath_26", "ath_27", "ath_19"], [1], [0, 9, 9, 15, 17]);
+  expect(paused.pendingPrompt).toMatchObject({ hook: "POST_ROLL", targetPlayerId: "a" });
+  expect(paused.race.promptSequence).toBe(1);
+  expect(paused.race.turn?.reactionKeys).toHaveLength(3);
+  const resumed = answer(JSON.parse(JSON.stringify(paused)), false);
+  // El turno termina con avance cero, pero el Buitre ya cobró por el tropiezo antes de la pausa.
+  expect(positions(resumed)).toEqual([0, 9, 10, 17, 17]);
+  expect(resumed.race.runners[4]?.attachedToPlayerId).toBeNull();
+  expect(resumed.steps).toEqual([]);
+  expect(resumed.race.turn?.reactionKeys).toEqual([]);
+});
+
+test("la caída en TRIP mueve a Hiena una sola vez sin encadenar la casilla de llegada", () => {
+  const result = roll(["ath_36", "ath_33", "ath_29"], [1], [10, 0, 10], "board_chaos");
+  expect(positions(result)).toEqual([11, 0, 12]);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(1);
+  expect(result.steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.actorPlayerId)).toEqual(["a", "c"]);
+});
+
+test("con seis corredores el octavo efecto se resuelve, se corta el noveno y continúan las otras ramas", () => {
+  const race = raceOf(["ath_14", "ath_28", "ath_29", "ath_15", "ath_27", "ath_19"], [10, 10, 8, 10, 9, 10]);
+  // El Loro llegó antes que el Erizo, la Garrapata después.
+  race.runners[0]!.lastPositionSeq = 4;
+  race.runners[4]!.lastPositionSeq = 0;
+  race.runners[5]!.attachedToPlayerId = "b";
+  race.moveSequenceCounter = 5;
+  const result = resolveTurn(race, sequence(6));
+  // Loro → Garrapata → Erizo → Hiena → Mofeta → Buitre → Erizo → Hiena.
+  const powers = result.steps.filter(s => s.kind === "POWER_TRIGGERED");
+  expect(powers.map(s => s.actorPlayerId)).toEqual(["b", "f", "a", "c", "d", "e", "a", "c"]);
+  expect(result.race.runners[5]?.isTripped).toBe(true);
+  expect(powers.filter(s => s.actorPlayerId === "c").map(s => s.targetPlayerIds)).toEqual([["f"], ["e"]]);
+  expect(result.race.runners[2]?.position).toBe(12); // Un noveno efecto del Erizo la frenaría en 11.
+  expect(result.race.runners[0]?.position).toBe(16);
+  expect(powers.filter(s => s.actorPlayerId === "e")).toHaveLength(1);
+  expect(result.pendingPrompt).toBeNull();
+  expect(resolveTurn(race, sequence(6))).toEqual(result);
+});
+
+test("dos cruces reactivos cierran la carrera inmediatamente", () => {
   const result = roll(["ath_33", "ath_26", "ath_27"], [1], [10, 29, 28]);
   expect(raceIsOver(result.race)).toBe(true);
   expect(result.race.runners.map(r => r.finishRank)).toEqual([null, 1, 2]);
@@ -135,6 +243,7 @@ test("Garrapata sigue el desplazamiento del huésped incluido WARP y no vuelve a
   const result = resolveTurn(race, sequence(2));
   expect(positions(result)).toEqual([18, 18, 0]);
   expect(result.race.moveSequenceCounter).toBe(4);
+  expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED" && s.actorPlayerId === "b")).toHaveLength(1);
   expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(1);
   expect(result.pendingPrompt?.hook).toBe("ON_TURN_START");
   const stay = timeout(result);
@@ -266,11 +375,13 @@ test("si se interrumpe el avance no se ejecutan adelantamientos posteriores ni s
   expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(1);
 });
 
-test("al cruzar una meta reactiva se desactiva la adhesión sin hacer reaccionar a la Garrapata", () => {
+test("Garrapata sigue al Loro en un cruce reactivo y termina la carrera al conseguir la segunda plaza", () => {
   const race = raceOf(["ath_33", "ath_19", "ath_28"], [1, 28, 28]);
   race.runners[1]!.attachedToPlayerId = "c";
   const result = resolveTurn(race, sequence(6));
   expect(result.race.runners[2]?.finishRank).toBe(1);
-  expect(result.race.runners[1]).toMatchObject({ position: 28, attachedToPlayerId: null });
+  expect(result.race.runners[1]).toMatchObject({ position: 30, finishRank: 2, attachedToPlayerId: null });
+  expect(result.race.runners[0]?.position).toBe(1);
+  expect(result.race.turn).toBeNull();
   expect(result.pendingPrompt).toBeNull();
 });

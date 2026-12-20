@@ -18,7 +18,8 @@ Antes de escribir o modificar código, lee las especificaciones relevantes en es
 2. **Servidor Autoritativo y Motor Puro:** `packages/engine` no debe tener timers (`setTimeout`/`setInterval`), ni sockets, ni imports de React. Toda aleatoriedad debe pasar por un `RngProvider` inyectable.
 3. **Anti-bucles de Tablero y Poderes:**
    * `maxTileTriggersPerTurn = 1` (una segunda casilla especial alcanzada en el mismo turno no se activa).
-   * Los movimientos reactivos (`isReactiveMove = true`) pueden cruzar meta y actualizan `lastPositionSeq`, pero nunca disparan casillas especiales ni nuevas reacciones.
+   * Los movimientos reactivos (`isReactiveMove = true`) actualizan `lastPositionSeq`, pueden cruzar meta y activan los poderes pasivos de contacto y reacción. No disparan casillas especiales ni abren decisiones anidadas.
+   * Cada reacción se ejecuta una vez por turno y por `(sourcePlayerId, effectId, targetPlayerId)`, sin objetivo en las globales. El registro se conserva al pausar y reanudar el turno. Cada cadena admite hasta `maxReactionDepth = 8` niveles.
    * Un turno extra (`isExtraTurn = true`) nunca otorga otro turno extra al mismo jugador.
    * Nunca se puede eliminar a un corredor en la casilla `0` (`START`).
 4. **Sesión y AFK:**

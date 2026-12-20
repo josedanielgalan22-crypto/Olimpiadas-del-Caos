@@ -26,10 +26,12 @@ export const tactical = {
         fx("Sigue pegada");
       }
     },
-    ON_OTHER_MOVE({ owner, target, react, fx }) {
-      if (target && owner.attachedToPlayerId === target.playerId && owner.position !== target.position) {
+    ON_OTHER_MOVE({ owner, target, react, fx, claimReaction }) {
+      if (target && owner.attachedToPlayerId === target.playerId && owner.position !== target.position &&
+          claimReaction(target)) {
         fx("Sigue al corredor", target);
         react(target.position - owner.position);
+        if (target.finished || owner.finished || target.position !== owner.position) owner.attachedToPlayerId = null;
       }
     },
   },
@@ -76,8 +78,7 @@ export const tactical = {
     },
   },
   TACTICAL_IMMUNE_NEGATIVE: {
-    ON_TURN_START({ owner, params }) {
-      owner.powerMemory.immuneToTrip = params.immuneToTrip;
+    ON_TURN_START({ owner }) {
       owner.isTripped = false;
     },
     ON_LAND({ turn, tile, params, fx }) {

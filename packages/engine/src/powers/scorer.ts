@@ -1,15 +1,20 @@
 import { raceStandings } from "../board.js";
-import type { Effects } from "../powerContext.js";
+import type { Effects, PowerContext } from "../powerContext.js";
+
+function bite({ owner, rivals, num, fx, eliminate, points, claimReaction }: PowerContext) {
+  if (owner.position < num("minTileIndex") || owner.position > num("maxTileIndex")) return;
+  const victims = rivals.filter(r => r.position === owner.position && claimReaction(r));
+  if (!victims.length) return;
+  fx("Mordisco", ...victims);
+  eliminate(victims);
+  points(victims.length * num("pointsPerElimination"));
+}
 
 export const scorer = {
   SCORER_ELIMINATE_ON_LAND: {
-    ON_LAND({ owner, rivals, num, fx, eliminate, points }) {
-      if (owner.position < num("minTileIndex") || owner.position > num("maxTileIndex")) return;
-      const victims = rivals.filter(r => r.position === owner.position);
-      if (!victims.length) return;
-      fx("Mordisco", ...victims);
-      eliminate(victims);
-      points(victims.length * num("pointsPerElimination"));
+    ON_LAND: bite,
+    ON_SHARE_TILE(ctx) {
+      if (ctx.turn.isReactiveMove && ctx.actor !== ctx.owner) bite({ ...ctx, rivals: [ctx.actor] });
     },
   },
   SCORER_POINT_IF_SOLE_LAST: {

@@ -22,7 +22,10 @@ test("cada efecto y cada hook del catálogo tienen registro y prueba propia", ()
   expect([...cases].sort()).toEqual(ids);
   expect(Object.keys(powerRegistry).sort()).toEqual(ids);
   for (const { effectId, hooks } of athletes) {
-    expect(Object.keys(powerRegistry[effectId]!).sort()).toEqual([...hooks].sort());
+    const expected = [...hooks];
+    if (effectId === "REACTION_ADVANCE_ON_WEAK_TURN") expected.push("ON_OTHER_TRIP");
+    if (effectId === "SCORER_ELIMINATE_ON_LAND") expected.push("ON_SHARE_TILE");
+    expect(Object.keys(powerRegistry[effectId]!).sort()).toEqual(expected.sort());
   }
 });
 
@@ -248,7 +251,8 @@ effectTest("REACTION_ADVANCE_ON_OTHER_SIX", () => {
 effectTest("REACTION_ADVANCE_ON_OTHER_TRIP", () => {
   const result = roll(["ath_36", "ath_15", "ath_29"], [3], [0, 3, 1]);
   expect(positions(result)).toEqual([3, 3, 3]);
-  expect(result.race.runners[2]?.isTripped).toBe(false);
+  expect(result.race.runners[2]?.isTripped).toBe(true);
+  expect(result.steps.filter(s => s.kind === "RUNNER_TRIPPED").map(s => s.actorPlayerId)).toEqual(["a", "c"]);
   return result;
 });
 

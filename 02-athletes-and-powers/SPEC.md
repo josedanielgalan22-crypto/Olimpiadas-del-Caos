@@ -19,12 +19,12 @@ Este módulo amplía el pipeline de 6 fases del Módulo 1 (`ON_TURN_START`, `PRE
 | `POST_ROLL` | Justo después de ver `baseRoll` y antes de `MODIFY_ROLL`. | Decisiones reactivas al número obtenido (ej. Canguro Kamikaze). |
 | `MODIFY_ROLL` | Cálculo aritmético del desplazamiento final. | Overrides -> Multiplicadores -> Sumas/Restas -> Mínimos garantizados. |
 | `MOVE` | Durante el desplazamiento casilla a casilla. | Hitos de casilla (`10`, `20`) y detección de adelantamientos. |
-| `ON_PASS_PLAYER` | Cuando el corredor activo sobrepasa la casilla de un rival durante `MOVE`. | Zancadilla (Erizo) y empujón (Cangrejo). |
-| `ON_SHARE_TILE` | Cuando un corredor termina su movimiento compartiendo casilla (> 0) con otro. | Mofeta Tóxica, Garrapata Chicle. |
+| `ON_PASS_PLAYER` | Cuando el corredor que se desplaza adelanta a un rival, también en un movimiento reactivo. | Zancadilla (Erizo) y empujón (Cangrejo). |
+| `ON_SHARE_TILE` | Cuando un corredor termina su movimiento compartiendo casilla (> 0) con otro. | Mofeta Tóxica, Garrapata Chicle y Tiburón Devorador si el rival llega por reacción. |
 | `ON_LAND` | Al aterrizar al final de `MOVE` (antes de activar la casilla del tablero). | Toro Embiste, Tiburón Devorador, inmunidad de Hormiga Fantasma. |
 | `ON_OTHER_ROLL` | Listener pasivo tras el `ROLL` de cualquier otro jugador. | Gato Colado, Urraca Roba-Unos, Loro Envidioso, Perro Eco. |
 | `ON_OTHER_MOVE` | Listener pasivo tras moverse otro jugador. | Movimiento sincronizado de Garrapata Chicle. |
-| `ON_OTHER_TRIP` | Listener pasivo cuando otro jugador recibe `isTripped = true`. | Hiena Risueña. |
+| `ON_OTHER_TRIP` | Listener pasivo cuando otro jugador recibe `isTripped = true`. | Hiena Risueña y, en un desplazamiento reactivo, Buitre Carroñero. |
 | `ON_OTHER_TURN_END` | Listener pasivo al cerrar el turno de otro jugador. | Buitre Carroñero. |
 | `ON_RACE_END` | Al finalizar la carrera (2 finalistas o menos de 2 activos), antes de cerrar el marcador. | Pulpo Oráculo, Pingüino Bronce. |
 
@@ -53,9 +53,14 @@ Todos los modificadores activos se ordenan estrictamente por su campo numérico 
 * **Fin de carrera por supervivencia:** Si tras una eliminación queda **1 o 0 corredores activos** y todavía no hay 2 finalistas, la carrera finaliza inmediatamente; el único superviviente ocupa la siguiente plaza de podio disponible (`1.º` si nadie había llegado, o `2.º` si ya había un finalista).
 
 ### 2.3. Regla de Movimientos Reactivos (`isReactiveMove`)
-* Los movimientos gratuitos otorgados fuera de tu turno por poderes de reacción (Urraca, Buitre, Loro, Hiena, Perro Eco) se marcan con `isReactiveMove = true`.
-* **Sí hacen:** Actualizan `position`, actualizan `lastPositionSeq = ++moveSequenceCounter` y **sí pueden cruzar la meta** (casilla 30).
-* **No hacen:** No disparan casillas especiales del tablero ni activan otros poderes reactivos (`ON_PASS_PLAYER`, `ON_SHARE_TILE`, `ON_OTHER_MOVE`), evitando reacciones en cadena infinitas.
+* Los avances gratuitos por reacción y los desplazamientos provocados por poderes de arrastre, empuje o intercambio se resuelven con `isReactiveMove = true`. El corredor desplazado es el actor de los contactos. La tirada, la distancia y el titular del turno principal se conservan. Un intercambio es instantáneo y solo evalúa los contactos en destino.
+* Cada desplazamiento actualiza `position` y `lastPositionSeq = ++moveSequenceCounter` y puede cruzar la meta. Solo el movimiento normal del turno puede activar una casilla especial, con `maxTileTriggersPerTurn = 1`.
+* Se evalúan los adelantamientos, la llegada y los oyentes pasivos (`ON_PASS_PLAYER`, `ON_SHARE_TILE`, `MOVE`, `ON_OTHER_MOVE`, `ON_OTHER_TRIP` y los poderes de contacto de `ON_LAND`). Los efectos se resuelven en orden y generan sus propios pasos en `AnimationStep[]`. La cadena no abre nuevos `ActivePowerPrompt` ni consume la respuesta de otra decisión.
+* Alcanzar la casilla del Erizo no es adelantarlo. Si el desplazamiento reactivo parte de la misma casilla (> 0), adelanta al Erizo cuando este llegó antes según `lastPositionSeq`. El Erizo detiene al rival una casilla por delante y lo hace tropezar. La Hormiga es inmune incluso antes de su primer turno.
+* La Hiena avanza dos casillas por cada rival que tropieza. El Buitre también avanza dos si otro corredor tropieza durante un desplazamiento reactivo. Este avance y su reacción al turno corto comparten un único disparo global por turno.
+* Si un corredor llega por reacción a la casilla del Tiburón (1–29), el Tiburón lo elimina y suma el punto correspondiente. Este contacto solo afecta al recién llegado. La salida sigue siendo segura.
+* El motor registra cada disparo **antes** de resolver sus consecuencias. La clave es `(sourcePlayerId, effectId, targetPlayerId)` para contactos dirigidos y `(sourcePlayerId, effectId)` para reacciones globales. El registro sobrevive a las pausas por decisión y se vacía al iniciar el siguiente turno, también si es extra.
+* Cada rama admite hasta `maxReactionDepth = 8` disparos anidados. El octavo resuelve su movimiento y se omiten los disparos del noveno nivel. Al volver de esa rama continúan los demás efectos válidos, salvo que haya terminado la carrera.
 
 ### 2.4. Regla de Turnos Extra (`extraTurnQueue`)
 * Cuando un poder otorga un turno extra inmediato (ej. Gato Colado al sacar otro un `2`), el `playerId` se inserta en `extraTurnQueue`.

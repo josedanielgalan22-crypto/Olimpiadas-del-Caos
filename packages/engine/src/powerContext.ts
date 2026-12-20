@@ -16,6 +16,8 @@ export interface TurnFrame extends TurnContext {
   stage: "ON_RACE_START" | "ON_TURN_START" | "PRE_ROLL" | "ROLL" | "POST_ROLL" |
     "MODIFY_ROLL" | "MOVE" | "ON_SHARE_TILE" | "ON_LAND" | "END";
   calls: Invocation[];
+  // Compartido por los desplazamientos anidados y serializable entre decisiones.
+  reactionKeys: string[];
   rollRequested: boolean;
   startingGaps: number[];
   dice: number[];
@@ -43,6 +45,9 @@ export interface PowerContext {
   fx(message: string, ...targets: Runner[]): void;
   points(amount: number): void;
   trip(runner: Runner): void;
+  immuneToTrip(runner: Runner): boolean;
+  stopAt(position: number): void;
+  claimReaction(target?: Runner): boolean;
   move(runner: Runner, destination: number): void;
   swap(other: Runner): void;
   react(distance: number): void;
