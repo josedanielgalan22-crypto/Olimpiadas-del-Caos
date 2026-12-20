@@ -64,6 +64,9 @@ it("sirve Express y rechaza comandos internos, cosméticos inválidos e identida
   expect(await b.send({ type: "START_MATCH" })).toMatchObject({ code: "HOST_ONLY" });
   expect(await a.send({ type: "START_MATCH" })).toEqual({ ok: true });
   expect(await b.send({ type: "ROLL_ORDER_DICE" })).toEqual({ ok: true });
+  expect(b.events).toContainEqual({ type: "ORDER_ROLL_PRIVATE", roundNumber: 1, value: expect.any(Number) });
+  expect(a.events.some(e => e.type === "ORDER_ROLL_PRIVATE" || e.type === "ORDER_ROLL_RESULT")).toBe(false);
+  expect(a.sync().payload).not.toHaveProperty("game.ownRoll");
   expect(await b.send({ type: "ROLL_ORDER_DICE" })).toMatchObject({ code: "INVALID_ACTION" });
   expect(b.sync().payload).not.toHaveProperty("game.dice.pendingRolls");
   expect(await b.send({ type: "LEAVE_MATCH" })).toEqual({ ok: true });

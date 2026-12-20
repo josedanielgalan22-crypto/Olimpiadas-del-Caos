@@ -1,16 +1,17 @@
 {
   "version": "1.0.0",
   "sessionTimeoutsSeconds": {
-    "diceRoll": 10,
+    "diceRoll": 20,
     "draftPick": 25,
     "lineupSelect": 20,
-    "powerDecision": 10,
+    "powerDecision": 30,
     "afkWarning": 45,
     "afkKick": 60
   },
   "animationTimingsMs": {
     "cardZoomOpen": 220,
     "diceRollSpin": 700,
+    "diceResultHold": 350,
     "stepMovePerTile": 140,
     "powerFxDuration": 550,
     "toastDuration": 1800,

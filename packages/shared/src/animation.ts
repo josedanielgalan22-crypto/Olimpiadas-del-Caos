@@ -5,7 +5,7 @@ import type { AnimationStep } from "./types.js";
 export function stepDurationMs(step: AnimationStep) {
   const times = uiTheme.animationTimingsMs;
   switch (step.kind) {
-    case "DICE_ROLLED": return times.diceRollSpin;
+    case "DICE_ROLLED": return times.diceRollSpin + times.diceResultHold;
     case "TILE_TRIGGERED": return times.tileEffectPause;
     case "RUNNER_MOVED":
       return Math.max(1, Math.abs((step.toTile ?? 0) - (step.fromTile ?? 0))) * times.stepMovePerTile;

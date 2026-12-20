@@ -5,6 +5,7 @@ import "@fontsource-variable/nunito";
 import "./styles.css";
 import "./stadium.css";
 import "./effects.css";
+import "./dice.css";
 import { App } from "./App.js";
 import { connect } from "./store/gameStore.js";
 

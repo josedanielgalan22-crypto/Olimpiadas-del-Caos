@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Map, Maximize2 } from "lucide-react";
 import { uiTheme, type ActivePowerPrompt } from "@olimpiadas/shared";
 import type { RoomAt } from "../store/room.js";
 import { send, useReady } from "../store/gameStore.js";
@@ -13,9 +15,20 @@ export function PowerPromptModal({ room, prompt }: {
   room: RoomAt<"RACE_ACTIVE">; prompt: ActivePowerPrompt;
 }) {
   const ready = useReady();
+  const [minimized, setMinimized] = useState(false);
   const left = useTimeLeft(room.deadline);
   if (prompt.targetPlayerId !== room.self.playerId) return null;
   const athlete = athleteById(prompt.athleteId);
+  function toggle() {
+    setMinimized(value => !value);
+    send({ type: "PING_ALIVE" });
+  }
+  if (minimized) return <aside className="power-dock" aria-label="Decisión pendiente">
+    <div><strong>{uiTheme.athleteVisuals[athlete.id].emoji} {athlete.name}</strong>
+      <Timer deadline={room.deadline} total={uiTheme.sessionTimeoutsSeconds.powerDecision}/>
+    </div>
+    <button className="button gold" onClick={toggle}><Maximize2 size={17}/>Volver a decidir</button>
+  </aside>;
   return <Modal title="Decisión de poder">
     <div className="power-title">{uiTheme.athleteVisuals[athlete.id].emoji} {athlete.name}</div>
     <div className="power-hook">{hooks[prompt.hook]}
@@ -33,5 +46,6 @@ export function PowerPromptModal({ room, prompt }: {
         </button>;
       })}
     </div>
+    <button className="text-button view-track" onClick={toggle}><Map size={19}/>Ver tablero</button>
   </Modal>;
 }

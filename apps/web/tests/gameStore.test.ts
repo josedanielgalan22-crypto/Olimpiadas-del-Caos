@@ -15,7 +15,7 @@ function sync(phase: Sync["phase"], extra = {}) {
   receive({
     type: "ROOM_STATE_SYNC", phase, players: [self, other], roomCode: "AZUL",
     payload: {
-      selfId: "a", game: null, serverTime: 800, expiresAt: 10_800, ...extra,
+      selfId: "a", game: null, serverTime: 800, expiresAt: 20_800, ...extra,
     },
   });
 }
@@ -52,13 +52,26 @@ it("conserva el token privado entre sincronizaciones y ajusta la hora del servid
   sync("LOBBY", { sessionToken: "privado", expiresAt: null });
   sync("DRAFT_1_ORDER_ROLL");
   expect(readSession()).toEqual({ roomCode: "AZUL", sessionToken: "privado" });
-  expect(state().room?.deadline).toBe(110_000);
+  expect(state().room?.deadline).toBe(120_000);
   expect(state().room).not.toHaveProperty("sessionToken");
   receive({ type: "PLAYER_LEFT", playerId: "b", playerName: "Bea" });
   expect(readSession()).toBeDefined();
   receive({ type: "PLAYER_LEFT", playerId: "a", playerName: "Ada" });
   expect(readSession()).toBeUndefined();
   expect(state().room).toBeNull();
+});
+
+it("muestra la tirada propia y olvida su valor al pasar al desempate", () => {
+  const game = { rolledIds: [], dice: { groups: [["a", "b"]], rollRounds: [] } };
+  sync("DRAFT_1_ORDER_ROLL", { game });
+  receive({ type: "ORDER_ROLL_PRIVATE", roundNumber: 1, value: 4 });
+  expect(state().room?.game).toHaveProperty("ownRoll", 4);
+  const result = { rolls: { a: 4, b: 4 }, tiedGroups: [["a", "b"]] };
+  receive({ type: "ORDER_ROLL_RESULT", ...result });
+  sync("DRAFT_1_ORDER_ROLL", { game: { ...game, dice: { ...game.dice, rollRounds: [result] } } });
+  expect(state().room?.game).not.toHaveProperty("ownRoll");
+  receive({ type: "ORDER_ROLL_PRIVATE", roundNumber: 1, value: 5 });
+  expect(state().room?.game).not.toHaveProperty("ownRoll");
 });
 
 it("descarta credenciales rechazadas sin volver a crear una sala", () => {
@@ -149,6 +162,8 @@ it("une cada lote con su vista privada, reproduce desde la posición previa y li
   sync("RACE_ACTIVE", { game: game(4) });
   expect(state().playback.runners?.[0]?.position).toBe(0);
   vi.advanceTimersByTime(700);
+  expect(state().playback.runners?.[0]?.position).toBe(0);
+  vi.advanceTimersByTime(350);
   expect(state().playback.runners?.[0]?.position).toBe(1);
   sync("RACE_ACTIVE", { game: game(4) });
   expect(state().playback.runners?.[0]?.position).toBe(1);

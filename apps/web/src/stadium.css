@@ -71,7 +71,6 @@
 .turn-wait { font-size: 17px; }
 .turn-bar > .button { min-height: 55px; }
 .last-roll { display: flex; gap: 6px; align-items: center; font: 28px var(--display); }
-.last-roll b { padding: 6px 12px; border-radius: 10px; background: white; color: #4b17ae; }
 .last-roll small { font-size: 12px; }
 .race-feed { width: min(100%,835px); background: #24124acc; border-radius: 15px; font-size: 15px; }
 .race-feed button { display: flex; align-items: center; width: 100%; padding: 10px 15px; gap: 9px; }
@@ -147,7 +146,6 @@
   .turn-status .clock span { font-size: 15px; padding-inline: 4px; }
   .turn-wait { font-size: 14px; }
   .last-roll { flex-direction: column; font-size: 20px; }
-  .last-roll b { padding: 3px 4px; }
   .race-feed button { padding: 8px; gap: 6px; font-size: 13px; }
   .stage .results-panel { padding: 11px 8px 21px; border-radius: 18px; }
   .results-panel table, .results-panel p { font-size: 13px; }

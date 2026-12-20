@@ -159,9 +159,9 @@ test("el prompt POST_ROLL sobrevive a serialización sin repetir el dado, puntos
   const before = activeState(raceOf(["ath_03", "ath_28"]));
   const result = transition(before, { type: "ROLL_TURN_DICE", playerId: "a" }, sequence(6), 5000);
   const prompt = result.pendingPrompt!;
-  expect(prompt).toMatchObject({ targetPlayerId: "a", hook: "POST_ROLL", expiresAt: 15000 });
+  expect(prompt).toMatchObject({ targetPlayerId: "a", hook: "POST_ROLL", expiresAt: 35000 });
   expect(result.serverEvents).toContainEqual({ type: "POWER_DECISION_PROMPT", prompt });
-  expect(pendingAction(result.state)).toMatchObject({ type: "POWER_DECISION_TIMEOUT", timeoutSeconds: 10 });
+  expect(pendingAction(result.state)).toMatchObject({ type: "POWER_DECISION_TIMEOUT", timeoutSeconds: 30 });
   expect(playerView(result.state, "b")).toHaveProperty("race.pendingPrompt", null);
   expect(playerView(result.state, "b")).not.toHaveProperty("race.turn");
   expect(playerView(result.state, "a")).toHaveProperty("race.pendingPrompt.promptId", prompt.promptId);
@@ -171,14 +171,14 @@ test("el prompt POST_ROLL sobrevive a serialización sin repetir el dado, puntos
   expect(() => transition(paused, { ...action, playerId: "b" }, sequence())).toThrow(/dueño/);
   expect(() => transition(paused, { ...action, promptId: "antiguo" }, sequence())).toThrow(/pendiente/);
   expect(() => transition(paused, { ...action, decision: "quizá" }, sequence())).toThrow(/inválida/);
-  const resumed = transition(paused, action, sequence(), 14999);
+  const resumed = transition(paused, action, sequence(), 34999);
   expect(atPhase(resumed.state, "RACE_ACTIVE").race.runners.map(r => r.position)).toEqual([12, 2]);
   expect(resumed.animationSteps.some(s => s.kind === "DICE_ROLLED")).toBe(false);
   expect(resumed.serverEvents.some(s => s.type === "TURN_ROLLED")).toBe(false);
   const steps = [...result.animationSteps, ...resumed.animationSteps];
   expect(steps.map(s => s.stepId)).toEqual(steps.map((_, i) => String(i + 1)));
   expect(() => transition(resumed.state, action, sequence())).toThrow(/pendiente/);
-  const expired = transition(paused, action, sequence(), 15000);
+  const expired = transition(paused, action, sequence(), 35000);
   expect(atPhase(expired.state, "RACE_ACTIVE").race.runners[0]?.position).toBe(6);
   expect(paused).toEqual(result.state);
 });
@@ -186,7 +186,7 @@ test("el prompt POST_ROLL sobrevive a serialización sin repetir el dado, puntos
 test("PRE_ROLL espera la tirada manual, y el timeout de selección usa el default sin adelantar el dado", () => {
   const race = raceOf(["ath_07", "ath_36"]);
   const paused = startRace(race, sequence(), 100);
-  expect(paused.pendingPrompt?.expiresAt).toBe(10100);
+  expect(paused.pendingPrompt?.expiresAt).toBe(30100);
   const ready = timeout(paused);
   expect(ready.pendingPrompt).toBeNull();
   expect(ready.baseRoll).toBeNull();
@@ -246,15 +246,15 @@ test("la presentación simultánea de atletas abre ON_RACE_START y vuelve a PRE_
   };
   const reveal = transition(state, { type: "LINEUP_TIMEOUT" }, sequence(0, 0), 500);
   expect(reveal.serverEvents.map(e => e.type)).toEqual(["RACE_LINEUP_REVEALED", "POWER_DECISION_PROMPT"]);
-  expect(reveal.pendingPrompt).toMatchObject({ targetPlayerId: "b", hook: "ON_RACE_START", expiresAt: 10500 });
+  expect(reveal.pendingPrompt).toMatchObject({ targetPlayerId: "b", hook: "ON_RACE_START", expiresAt: 30500 });
   const chooseMove = transition(reveal.state, {
     type: "POWER_DECISION_TIMEOUT", promptId: reveal.pendingPrompt!.promptId,
-  }, sequence(0), 10500);
-  expect(chooseMove.pendingPrompt).toMatchObject({ targetPlayerId: "a", hook: "PRE_ROLL", expiresAt: 20500 });
+  }, sequence(0), 30500);
+  expect(chooseMove.pendingPrompt).toMatchObject({ targetPlayerId: "a", hook: "PRE_ROLL", expiresAt: 60500 });
   expect(chooseMove.pendingPrompt?.promptId).not.toBe(reveal.pendingPrompt?.promptId);
   const fixed = transition(chooseMove.state, {
     type: "POWER_DECISION_TIMEOUT", promptId: chooseMove.pendingPrompt!.promptId,
-  }, sequence(), 20500);
+  }, sequence(), 60500);
   expect(atPhase(fixed.state, "RACE_ACTIVE").race.runners[0]?.position).toBe(5);
   expect(pendingAction(fixed.state)).toMatchObject({ type: "TURN_ROLL_TIMEOUT", playerIds: ["b"] });
 });

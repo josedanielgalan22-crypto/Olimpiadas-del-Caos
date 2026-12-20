@@ -84,7 +84,8 @@ const powerInput = z.strictObject({
   promptText: text,
   options: z.union([z.array(z.strictObject({ id: text, label: text })), z.array(z.number())]).optional(),
   defaultAction: z.union([text, z.number(), z.boolean()]),
-  timeoutSeconds: z.literal(10),
+  // El catálogo conserva el plazo original. La duración de sesión se configura en el tema.
+  timeoutSeconds: positiveInt.transform(() => themeData.sessionTimeoutsSeconds.powerDecision),
 });
 
 const athleteId = z.custom<keyof typeof themeData.athleteVisuals>(
@@ -129,16 +130,17 @@ const cosmetic = z.strictObject({ id: text, label: text, unlocked: z.boolean(), 
 export const themeSchema = z.strictObject({
   version: text,
   sessionTimeoutsSeconds: z.strictObject({
-    diceRoll: z.literal(10),
+    diceRoll: z.literal(20),
     draftPick: z.literal(25),
     lineupSelect: z.literal(20),
-    powerDecision: z.literal(10),
+    powerDecision: z.literal(30),
     afkWarning: z.literal(45),
     afkKick: z.literal(60),
   }),
   animationTimingsMs: z.strictObject({
     cardZoomOpen: positiveInt,
     diceRollSpin: positiveInt,
+    diceResultHold: positiveInt,
     stepMovePerTile: positiveInt,
     powerFxDuration: positiveInt,
     toastDuration: positiveInt,

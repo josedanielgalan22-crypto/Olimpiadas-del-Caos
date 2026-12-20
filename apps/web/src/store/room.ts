@@ -38,7 +38,7 @@ type RevealPhase = Extract<ExtendedGamePhase, `${string}_REVEAL`>;
 type Stage =
   | { phase: "LOBBY" | "MATCH_ABORTED"; game: null }
   | { phase: OrderPhase; game: TournamentView & {
-      dice: { groups: string[][]; rollRounds: Round[] }; rolledIds: string[];
+      dice: { groups: string[][]; rollRounds: Round[] }; rolledIds: string[]; ownRoll?: number;
     } }
   | { phase: RevealPhase; game: TournamentView & {
       cardIndex: number; draft: { draftNumber: number; totalCards: number; revealed: AthleteId[] };

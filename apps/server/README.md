@@ -20,7 +20,9 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
 - Cada `ROOM_STATE_SYNC` contiene la lista pública de jugadores y una vista por destinatario.
   En `payload`, `selfId` identifica al receptor, `game` contiene la vista del torneo,
   `serverTime` y `expiresAt` son milisegundos Unix y `lastTurnRoll` indica si la última
-  tirada de carrera fue automática. Los dados de orden automáticos constan en `rollRounds`.
+  tirada de carrera fue automática. Cada tirada de orden manual genera un `ORDER_ROLL_PRIVATE`
+  para su autor. Puede recuperar su valor en `game.ownRoll` si se reconecta durante la ronda.
+  `ORDER_ROLL_RESULT` publica la ronda completa. Los dados automáticos constan en `rollRounds`.
   `stats` agrupa los tropiezos, eliminaciones y puntos de casillas por carrera y jugador.
 - En la selección de carrera, `game.selection` es la elección propia y `game.confirmedIds`
   solo indica quién confirmó. Las asignaciones se publican en `RACE_LINEUP_REVEALED`.
@@ -32,6 +34,11 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
 ## Plazos
 
 El servidor controla todos los vencimientos. Una respuesta parcial conserva el plazo común.
+Las tiradas manuales disponen de 20 segundos y las decisiones de poder de 30. En carrera
+ambos plazos empiezan tras la duración de la cola pendiente, incluidos 700 ms de giro y
+350 ms para leer el dado. El servidor pausa el reloj AFK durante esos pasos para todos y
+durante la decisión para su titular. Ver el tablero o volver a decidir registra actividad
+sin alargar la decisión.
 Cada presentación dura 1800 ms más 80 ms por carácter de `name + ". " + ttsSummary`,
 con un mínimo de 4200 ms y un máximo de 8500 ms. El anfitrión puede enviar `SKIP_DRAFT_REVEAL`
 para pasar a la siguiente carta y reiniciar su plazo. En la última carta se emite

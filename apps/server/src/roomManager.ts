@@ -76,6 +76,9 @@ function sendPrompt(room: Room, seat: Seat) {
 function visibleGame(game: TournamentState | null, id: string) {
   if (!game) return null;
   const { firstDraftPool, ...view } = playerView(game, id);
+  if ("dice" in game && game.dice && Object.hasOwn(game.dice.pendingRolls, id)) {
+    return { ...view, ownRoll: game.dice.pendingRolls[id] };
+  }
   if ("cardIndex" in view) {
     const { draft, cardIndex } = view;
     return { ...view, draft: {
@@ -97,6 +100,7 @@ function sync(room: Room, initial?: Seat) {
         selfId, ...(initial === seat && { sessionToken: seat.sessionToken }),
         game: visibleGame(room.game, selfId), expiresAt: room.timers.deadline?.expiresAt ?? null,
         serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats,
+        afkSecondsRemaining: room.timers.warning(selfId, Date.now()) ?? null,
       },
     });
   }
@@ -219,6 +223,15 @@ export class RoomManager {
         // El motor comprueba fase, turno, carta disponible y dueño del prompt antes de aceptar.
         const action = { ...cmd, playerId };
         const result = transition(before, action, this.rng, now);
+        if (cmd.type === "ROLL_ORDER_DICE" && "dice" in before && before.dice) {
+          // La última tirada ya se ha trasladado de pendingRolls al resultado de la ronda.
+          const completed = result.serverEvents.find(e => e.type === "ORDER_ROLL_RESULT");
+          const value = completed?.rolls[playerId] ??
+            ("dice" in result.state && result.state.dice?.pendingRolls[playerId]);
+          if (typeof value === "number") connection.send({
+            type: "ORDER_ROLL_PRIVATE", roundNumber: before.dice.rollRounds.length + 1, value,
+          });
+        }
         if (cmd.type !== "SKIP_DRAFT_REVEAL") this.interact(room, seat, now);
         this.commit(room, result, action, now);
       }
@@ -236,6 +249,12 @@ export class RoomManager {
     const race = room.game.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)?.race;
     if (race && result.animationSteps.length) recordStats(room.stats, race, result.animationSteps);
     room.timers.transition(before, room.game, action, now, result.animationSteps);
+    // El motor valida también expiresAt. La vista privada y la reanudación deben usar el mismo reloj.
+    if (room.game.phase === "RACE_ACTIVE" && room.game.race.pendingPrompt && room.timers.deadline) {
+      const { race } = room.game;
+      const pendingPrompt = { ...room.game.race.pendingPrompt, expiresAt: room.timers.deadline.expiresAt };
+      room.game = { ...room.game, race: { ...race, pendingPrompt } };
+    }
     for (const player of room.game.players) {
       const seat = room.seats.get(player.playerId)!;
       seat.player.totalPoints = player.totalPoints;

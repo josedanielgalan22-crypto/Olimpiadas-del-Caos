@@ -28,6 +28,14 @@ it("serializa dos lotes, conserva el origen y respeta cada intervalo del tema si
   queue.enqueue({ ...batch, before: [end], steps: [step("3", "TILE_TRIGGERED"), step("4", "POWER_TRIGGERED")] });
   vi.advanceTimersByTime(times.diceRollSpin - 1);
   expect(frame.step?.stepId).toBe("1");
+  expect(frame.rolling).toBe(true);
+  expect(frame.feed).toEqual([]);
+  expect(frame.toasts).toEqual([]);
+  expect(frame.runners?.[0]?.position).toBe(0);
+  vi.advanceTimersByTime(1);
+  expect(frame.rolling).toBe(false);
+  expect(frame.feed[0]?.stepId).toBe("1");
+  vi.advanceTimersByTime(times.diceResultHold - 1);
   expect(frame.runners?.[0]?.position).toBe(0);
   vi.advanceTimersByTime(1);
   expect(frame.runners?.[0]?.position).toBe(1);

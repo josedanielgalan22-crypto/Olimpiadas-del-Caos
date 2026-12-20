@@ -3,6 +3,7 @@ import type { Runner } from "../store/room.js";
 
 export interface Playback {
   step: AnimationStep | null;
+  rolling?: boolean;
   runners: Runner[] | null;
   toasts: AnimationStep[];
   feed: AnimationStep[];
@@ -65,13 +66,6 @@ export class AnimationQueue {
     }
     const { actorPlayerId: actor, kind, fromTile, toTile } = step;
     const duration = stepDurationMs(step);
-    const expiry = setTimeout(() => {
-      this.expirations.delete(expiry);
-      this.update({ toasts: this.frame.toasts.filter(t => t !== step) });
-    }, uiTheme.animationTimingsMs.toastDuration);
-    this.expirations.add(expiry);
-    this.frame = { ...this.frame, step, toasts: [...this.frame.toasts, step], feed: [step, ...this.frame.feed].slice(0, 5) };
-
     const next = () => {
       if (kind === "POINTS_AWARDED" && step.deltaPoints) {
         const scores = this.frame.scores!;
@@ -79,6 +73,16 @@ export class AnimationQueue {
       }
       this.play(batch, index + 1);
     };
+    if (kind === "DICE_ROLLED") {
+      // El toast y la crónica tampoco deben adelantar el resultado durante el giro.
+      this.update({ step, rolling: true });
+      this.clock = setTimeout(() => {
+        this.announce(step);
+        this.clock = setTimeout(next, uiTheme.animationTimingsMs.diceResultHold);
+      }, uiTheme.animationTimingsMs.diceRollSpin);
+      return;
+    }
+    this.announce(step);
     if (kind === "RUNNER_MOVED" && fromTile !== undefined && toTile !== undefined && fromTile !== toTile) {
       const advance = (position: number) => {
         this.update({ runners: this.frame.runners!.map(r => r.playerId === actor ? {
@@ -96,5 +100,14 @@ export class AnimationQueue {
       return r;
     }) });
     this.clock = setTimeout(next, duration);
+  }
+
+  private announce(step: AnimationStep) {
+    const expiry = setTimeout(() => {
+      this.expirations.delete(expiry);
+      this.update({ toasts: this.frame.toasts.filter(t => t !== step) });
+    }, uiTheme.animationTimingsMs.toastDuration);
+    this.expirations.add(expiry);
+    this.update({ step, rolling: false, toasts: [...this.frame.toasts, step], feed: [step, ...this.frame.feed].slice(0, 5) });
   }
 }

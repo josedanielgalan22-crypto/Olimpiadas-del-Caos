@@ -44,7 +44,7 @@ export interface ActivePowerPrompt {
   type: "PICK_NUMBER" | "PICK_RIVAL" | "CHOOSE_OPTION" | "CONFIRM";
   promptText: string;
   options: Array<{ id: string | number; label: string }>;
-  expiresAt: number; // Unix ms (10 segundos desde apertura)
+  expiresAt: number; // Unix ms, incluye la reproducción previa y 30 segundos para decidir
 }
 
 export interface AnimationStep {
@@ -78,12 +78,12 @@ export type ClientCommand =
   | { type: "JOIN_ROOM"; roomCode: string; playerName: string; avatarId: string; colorId: string }
   | { type: "UPDATE_COSMETICS"; avatarId: string; colorId: string }
   | { type: "START_MATCH" } // Solo host, requiere >= 2 jugadores
-  | { type: "ROLL_ORDER_DICE" } // Pulsación manual (límite 10s)
+  | { type: "ROLL_ORDER_DICE" } // Pulsación manual (límite 20s)
   | { type: "SKIP_DRAFT_REVEAL" } // Solo host
   | { type: "CONFIRM_DRAFT_PICK"; athleteId: string } // Jugador en turno (límite 25s)
   | { type: "SELECT_RACE_ATHLETE"; athleteId: string } // Blind pick previo a carrera
-  | { type: "ROLL_TURN_DICE" } // Pulsación manual en turno de carrera (límite 10s)
-  | { type: "SUBMIT_POWER_DECISION"; promptId: string; decision: unknown } // Poder activo (límite 10s)
+  | { type: "ROLL_TURN_DICE" } // Pulsación manual en turno de carrera (límite 20s)
+  | { type: "SUBMIT_POWER_DECISION"; promptId: string; decision: unknown } // Poder activo (límite 30s)
   | { type: "PING_ALIVE" } // Reinicia alerta de AFK (45s)
   | { type: "LEAVE_MATCH" } // Abandono voluntario sin penalización
   | { type: "REQUEST_REMATCH" }; // Solo host en TOURNAMENT_PODIUM
@@ -94,6 +94,7 @@ export type ClientCommand =
 export type ServerEvent =
   | { type: "ROOM_STATE_SYNC"; roomCode: string; phase: ExtendedGamePhase; players: LobbyPlayer[]; payload: unknown }
   | { type: "ORDER_ROLL_PROMPT"; eligiblePlayerIds: string[]; roundNumber: number; expiresAt: number }
+  | { type: "ORDER_ROLL_PRIVATE"; roundNumber: number; value: number } // Exclusivo del jugador que tiró
   | { type: "ORDER_ROLL_RESULT"; rolls: Record<string, number>; tiedGroups: string[][]; resolvedOrder?: string[] }
   | { type: "REVEAL_CARD_SHOW"; draftNumber: 1 | 2; cardIndex: number; totalCards: number; athleteId: string }
   | { type: "REVEAL_SKIPPED"; draftNumber: 1 | 2 }

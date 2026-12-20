@@ -1,5 +1,5 @@
 import type { TournamentPlayer } from "@olimpiadas/engine";
-import { athletes, type AthleteId, type ServerEvent } from "@olimpiadas/shared";
+import { athletes, stepDurationMs, type AthleteId, type ServerEvent } from "@olimpiadas/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Command } from "../src/commands.js";
 import { RoomManager, type Connection } from "../src/roomManager.js";
@@ -147,7 +147,7 @@ it("reserva la plaza desconectada en el lobby sin activar AFK y libera las salas
 
 it("resuelve vencimientos antes de aceptar comandos aunque la alarma aún no haya corrido", () => {
   const { a, b } = start();
-  vi.setSystemTime(Date.now() + 10_000);
+  vi.setSystemTime(Date.now() + 20_000);
   expect(() => a.act({ type: "ROLL_ORDER_DICE" })).toThrow("caducado");
   expect(a.all("ORDER_ROLL_RESULT")).toHaveLength(1);
   b.act({ type: "PING_ALIVE" });
@@ -171,7 +171,7 @@ it("conserva el plazo de Pulpo al salir el primer corredor y solo admite rivales
   a.act({ type: "LEAVE_MATCH" });
   expect(b.prompt).toMatchObject({ promptId, expiresAt, options: [{ id: c.id }] });
   expect(() => b.act({ type: "SUBMIT_POWER_DECISION", promptId, decision: a.id })).toThrow();
-  tick(3_000);
+  tick(23_000);
   expect(c.all("TURN_ROLL_PROMPT").at(-1)).toMatchObject({ activePlayerId: b.id });
   expect(c.data.game).not.toHaveProperty("race.runners.0.powerMemory");
 });
@@ -194,22 +194,44 @@ it("migra al conectado más antiguo y un abandono limpio del lobby no cancela ni
   expect(a.state.players.at(-1)).toMatchObject({ totalPoints: 0, connected: true });
 });
 
-it("auto-tira solo los dados pendientes a 10 s y conserva el plazo común y lastInteractionAt", () => {
+it("solo el autor recibe el dado privado, lo recupera al volver y todos ven la ronda completa al final", () => {
+  const { a, b } = start();
+  rolls.push(6, 2);
+  a.act({ type: "ROLL_ORDER_DICE" });
+  expect(a.all("ORDER_ROLL_PRIVATE")).toMatchObject([{ roundNumber: 1, value: 6 }]);
+  expect(a.data.game).toMatchObject({ ownRoll: 6 });
+  expect(b.all("ORDER_ROLL_PRIVATE")).toHaveLength(0);
+  expect(b.data.game).not.toHaveProperty("ownRoll");
+  expect(b.all("ORDER_ROLL_RESULT")).toHaveLength(0);
+  rooms.disconnect(a);
+  const back = new Peer();
+  rooms.reconnect(back, b.state.roomCode, a.token);
+  expect(back.data.game).toMatchObject({ ownRoll: 6 });
+  expect(b.data.game).not.toHaveProperty("ownRoll");
+  b.act({ type: "ROLL_ORDER_DICE" });
+  expect(b.all("ORDER_ROLL_PRIVATE")).toMatchObject([{ value: 2 }]);
+  for (const p of [back, b]) expect(p.all("ORDER_ROLL_RESULT")).toMatchObject([
+    { rolls: { [a.id]: 6, [b.id]: 2 } },
+  ]);
+});
+
+it("auto-tira solo los dados pendientes a 20 s y conserva el plazo común y lastInteractionAt", () => {
   const { a, b } = start();
   const initial = a.interaction;
   tick(6_000);
   b.act({ type: "ROLL_ORDER_DICE" });
-  expect(a.data.expiresAt).toBe(initial + 10_000);
+  expect(a.data.expiresAt).toBe(initial + 20_000);
   expect(a.data.game).not.toHaveProperty("dice.pendingRolls");
   expect(() => b.act({ type: "ROLL_ORDER_DICE" })).toThrow();
-  tick(3_999);
+  tick(13_999);
   expect(a.all("ORDER_ROLL_RESULT")).toHaveLength(0);
   tick(1);
   expect(a.all("ORDER_ROLL_RESULT")).toMatchObject([{ tiedGroups: [[a.id, b.id]] }]);
   expect(a.data.game).toMatchObject({ dice: { rollRounds: [{ autoRolled: [a.id] }] } });
   expect(a.interaction).toBe(initial);
   expect(b.interaction).toBe(initial + 6_000);
-  expect(a.data.expiresAt).toBe(initial + 20_000);
+  expect(a.data.expiresAt).toBe(initial + 40_000);
+  expect(b.data.game).not.toHaveProperty("ownRoll");
 });
 
 it("avisa en privado a 45 s, expulsa al host a 60 s incluso tras reconectar y cancela sin victoria", () => {
@@ -259,7 +281,7 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
       p.act({ type: "SELECT_RACE_ATHLETE", athleteId });
     }
     for (let n = 0; n < 100 && a.state.phase === "RACE_ACTIVE"; n++) {
-      if (n % 3 === 0) for (const p of [a, b]) p.act({ type: "PING_ALIVE" });
+      for (const p of [a, b]) p.act({ type: "PING_ALIVE" });
       tick(a.data.expiresAt! - Date.now());
     }
     expect(a.state.phase).toBe("RACE_RESULTS");
@@ -267,7 +289,7 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
     expect(a.state.players.map(p => p.totalPoints)).toEqual(a.data.game.players.map(p => p.totalPoints));
     const tie = a.events.at(-1)?.type === "ORDER_ROLL_PROMPT";
     for (const p of [a, b]) p.act({ type: "PING_ALIVE" });
-    if (tie) tick(10_000);
+    if (tie) tick(20_000);
     const playback = a.data.expiresAt! - Date.now() - 5_000;
     expect(playback).toBeGreaterThanOrEqual(0);
     tick(playback);
@@ -353,7 +375,7 @@ it("pausa AFK en lobby y reveal, avanza cada carta, elige a 25 s y reinicia el a
   expect(a.all("AFK_WARNING")).toHaveLength(0);
   a.act({ type: "START_MATCH" });
   rolls.push(6, 1);
-  tick(10_000);
+  tick(20_000);
   expect(a.state.phase).toBe("DRAFT_1_REVEAL");
   expect(a.data.game).not.toHaveProperty("firstDraftPool");
   expect(a.data.game).not.toHaveProperty("draft.pool");
@@ -362,16 +384,14 @@ it("pausa AFK en lobby y reveal, avanza cada carta, elige a 25 s y reinicia el a
   expect(a.draftTurn).toMatchObject({ activePickerId: a.id, expiresAt: Date.now() + 25_000 });
   expect(() => b.act({ type: "CONFIRM_DRAFT_PICK", athleteId: "ath_01" })).toThrow();
   tick(24_999);
+  expect(a.all("AFK_WARNING")).toHaveLength(0);
   expect(a.all("DRAFT_PICK_CONFIRMED")).toHaveLength(0);
   tick(1);
   expect(a.all("DRAFT_PICK_CONFIRMED")).toMatchObject([{ playerId: a.id, autoPicked: true }]);
   expect(a.draftTurn.activePickerId).toBe(b.id);
-  tick(9_999);
-  expect(a.all("AFK_WARNING")).toHaveLength(0);
-  tick(1);
   expect(a.all("AFK_WARNING")).toHaveLength(1);
   for (const p of [a, b]) p.act({ type: "PING_ALIVE" });
-  tick(15_000);
+  tick(25_000);
   expect(a.all("PLAYER_KICKED_AFK")).toHaveLength(0);
   expect(a.all("DRAFT_PICK_CONFIRMED")).toHaveLength(2);
 });
@@ -407,11 +427,11 @@ it("oculta elecciones incluso al reconectar y revela a los 20 s sin alargar la s
   expect(back.all("POWER_DECISION_PROMPT")).toHaveLength(0);
   expect(back.data.game).toMatchObject({ race: { pendingPrompt: null, decidingPlayerId: a.id } });
   expect(back.data.game).not.toHaveProperty("race.turn");
-  expect(a.prompt).toMatchObject({ targetPlayerId: a.id, hook: "PRE_ROLL", expiresAt: Date.now() + 10_000 });
+  expect(a.prompt).toMatchObject({ targetPlayerId: a.id, hook: "PRE_ROLL", expiresAt: Date.now() + 30_000 });
   expect(back.interaction).toBe(start);
 });
 
-it("aplica defaultAction a los 10 s, reanuda el turno y distingue dados automáticos y manuales en carrera", () => {
+it("respeta 30 s de decisión y 20 s de tirada además de las animaciones sin simular interacción", () => {
   const a = create();
   const b = join(a);
   lineup([a, b]);
@@ -422,18 +442,25 @@ it("aplica defaultAction a los 10 s, reanuda el turno y distingue dados automát
   expect(() => b.act(choice)).toThrow();
   expect(() => a.act({ ...choice, decision: "no" })).toThrow();
   expect(() => a.act({ type: "ROLL_TURN_DICE" })).toThrow();
-  tick(9_999);
+  tick(29_999);
   expect(a.all("TURN_ROLL_PROMPT")).toHaveLength(0);
   tick(1);
   expect(a.data.game).toMatchObject({ race: { runners: [{ position: 5 }, { position: 0 }] } });
-  expect(b.all("TURN_ROLL_PROMPT").at(-1)).toMatchObject({ activePlayerId: b.id, expiresAt: start + 20_000 });
+  const playback = b.all("ANIMATION_BATCH").at(-1)!.steps.reduce((ms, s) => ms + stepDurationMs(s), 0);
+  expect(b.all("TURN_ROLL_PROMPT").at(-1)).toMatchObject({ activePlayerId: b.id, expiresAt: start + 50_000 + playback });
   expect(() => a.act({ type: "ROLL_TURN_DICE" })).toThrow();
-  tick(10_000);
+  tick(playback + 19_999);
+  expect(b.all("POWER_DECISION_PROMPT")).toHaveLength(0);
+  tick(1);
   expect(b.data).toMatchObject({ lastTurnRoll: { playerId: b.id, baseRoll: 1, autoRolled: true } });
   expect(b.interaction).toBe(start);
   expect(b.prompt.hook).toBe("POST_ROLL");
   expect(a.all("POWER_DECISION_PROMPT")).toHaveLength(1);
-  tick(10_000);
+  expect(b.prompt.expiresAt).toBe(Date.now() + 31_050);
+  expect(b.data.expiresAt).toBe(b.prompt.expiresAt);
+  tick(31_049);
+  expect(b.all("PLAYER_KICKED_AFK")).toHaveLength(0);
+  tick(1);
   expect(a.data.game).toMatchObject({ race: { runners: [{ position: 5 }, { position: 1, isTripped: false }] } });
   expect(a.interaction).toBe(start);
   expect(() => a.act(choice)).toThrow();
@@ -444,6 +471,31 @@ it("aplica defaultAction a los 10 s, reanuda el turno y distingue dados automát
   expect(a.data).toMatchObject({ lastTurnRoll: { playerId: a.id, baseRoll: 1, autoRolled: false } });
   expect(a.interaction).toBe(Date.now());
   expect(b.all("ANIMATION_BATCH").flatMap(e => e.steps).some(s => s.kind === "DICE_ROLLED")).toBe(true);
+});
+
+it("acepta el poder durante el último segundo real y conserva la gracia tras PING y reconexión", () => {
+  const a = create();
+  const b = join(a);
+  lineup([a, b]);
+  a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_02" });
+  b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
+  a.act({ type: "SUBMIT_POWER_DECISION", promptId: a.prompt.promptId, decision: "ROLL" });
+  rolls.push(2, 6);
+  a.act({ type: "ROLL_TURN_DICE" });
+  tick(1050 + 2 * 140);
+  b.act({ type: "ROLL_TURN_DICE" });
+  const { promptId, expiresAt } = b.prompt;
+  expect(expiresAt).toBe(Date.now() + 1050 + 30_000);
+  tick(12_000);
+  b.act({ type: "PING_ALIVE" });
+  expect(b.data.expiresAt).toBe(expiresAt);
+  rooms.disconnect(b);
+  const back = new Peer();
+  rooms.reconnect(back, a.state.roomCode, b.token);
+  expect(back.prompt).toMatchObject({ promptId, expiresAt });
+  tick(expiresAt - Date.now() - 1);
+  back.act({ type: "SUBMIT_POWER_DECISION", promptId, decision: "YES" });
+  expect(back.data.game).toMatchObject({ race: { runners: [{ position: 2 }, { position: 12, isTripped: true }] } });
 });
 
 it("resuelve el último dado pendiente al salir el host y recompone el snake sin reutilizar el primer pool", () => {
@@ -484,7 +536,7 @@ it.each([true, false])("mantiene los plazos ante Garrapata pegada al Guepardo do
   rolls.push(1, 3);
   for (const p of [a, b]) p.act({ type: "ROLL_TURN_DICE" });
   expect(b.prompt.hook).toBe("ON_SHARE_TILE");
-  tick(30_000);
+  tick(b.prompt.expiresAt - Date.now());
   expect(b.prompt.hook).toBe("ON_TURN_START");
   if (detach) {
     b.act({ type: "SUBMIT_POWER_DECISION", promptId: b.prompt.promptId, decision: true });
@@ -492,9 +544,10 @@ it.each([true, false])("mantiene los plazos ante Garrapata pegada al Guepardo do
     expect(a.data.game).toMatchObject({ race: { runners: [{ position: 3 }, { position: 4, attachedToPlayerId: null }] } });
   } else {
     a.act({ type: "PING_ALIVE" });
-    tick(30_000);
-    expect(a.all("PLAYER_KICKED_AFK")).toMatchObject([{ playerId: b.id }]);
-    expect(a.state.phase).toBe("MATCH_ABORTED");
+    tick(b.prompt.expiresAt - Date.now());
+    expect(b.all("AFK_WARNING")).toHaveLength(0);
+    expect(a.state.phase).toBe("RACE_ACTIVE");
+    expect(a.all("PLAYER_KICKED_AFK")).toHaveLength(0);
   }
 });
 

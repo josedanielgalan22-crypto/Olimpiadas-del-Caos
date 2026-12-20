@@ -103,6 +103,11 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
     if (isPassive(room)) warning = { ...warning, pausedAt: warning.pausedAt ?? Date.now() };
     else if (warning.pausedAt !== undefined) warning = { until: warning.until + Date.now() - warning.pausedAt };
   }
+  // El servidor puede pausar una alerta ya emitida durante una decisión o una animación.
+  const { afkSecondsRemaining } = event.payload as { afkSecondsRemaining?: number | null };
+  if (afkSecondsRemaining !== undefined) {
+    warning = afkSecondsRemaining ? { until: Date.now() + afkSecondsRemaining * 1000 } : null;
+  }
   const available = room.phase === "DRAFT_1_PICKING" || room.phase === "DRAFT_2_PICKING"
     ? room.game.draft.remainingPool : [];
   set({
@@ -123,6 +128,12 @@ export function receive(event: ServerEvent) {
       stagedSteps.push(...event.steps);
       break;
     case "ORDER_ROLL_PROMPT": return set({ order: event });
+    case "ORDER_ROLL_PRIVATE":
+      if (room && (room.phase === "DRAFT_1_ORDER_ROLL" || room.phase === "DRAFT_2_ORDER_ROLL" ||
+          room.phase === "RACE_1_ORDER_ROLL") && room.game.dice.rollRounds.length + 1 === event.roundNumber) {
+        set({ room: { ...room, game: { ...room.game, ownRoll: event.value } } });
+      }
+      break;
     case "ORDER_ROLL_RESULT": return set({ order: null });
     case "REVEAL_CARD_SHOW": {
       if (card?.draftNumber === event.draftNumber && card.cardIndex === event.cardIndex &&

@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { ChevronDown, Dices, Radio, ScrollText, Zap } from "lucide-react";
 import { boards, tournamentConfig, uiTheme, type AnimationStep } from "@olimpiadas/shared";
 import { BoardTrackS, playerColor } from "../components/BoardTrackS.js";
+import { DiceRoller } from "../components/DiceRoller.js";
 import { Artwork, athleteById } from "../components/AthleteCard.js";
 import { PowerPromptModal } from "../components/PowerPromptModal.js";
 import { Timer, useTimeLeft } from "../components/ui.js";
@@ -24,14 +25,12 @@ function Feed({ steps }: { steps: AnimationStep[] }) {
 
 function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
   const { activePlayerId, decidingPlayerId, isExtraTurn, pendingPrompt } = room.game.race;
-  const { step } = useGame(s => s.playback);
   const ready = useReady();
   const left = useTimeLeft(room.deadline);
   const turn = decidingPlayerId ?? activePlayerId;
   const mine = turn === room.self.playerId;
   const name = room.players.find(p => p.playerId === turn)?.name;
   const canRoll = mine && !decidingPlayerId;
-  const dice = step?.diceValues;
   const message = decidingPlayerId ? mine ? "Decide tu poder" : name + " está decidiendo" :
     mine ? "Tu turno" : "Turno de " + name;
   return <div className="turn-bar">
@@ -41,14 +40,12 @@ function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
         uiTheme.sessionTimeoutsSeconds.diceRoll}/>
     </div>
     <div className="last-roll">
-      {dice?.length ? <motion.b key={step?.stepId} initial={{ rotate: -360, scale: .6 }} animate={{ rotate: 0, scale: 1 }}
-        transition={{ duration: uiTheme.animationTimingsMs.diceRollSpin / 1000 }}>{dice.join(" · ")}</motion.b> :
-        room.lastTurnRoll ? <><Dices/>{room.lastTurnRoll.baseRoll}{room.lastTurnRoll.autoRolled && <small>Auto</small>}</> :
+      {room.lastTurnRoll ? <><Dices/>{room.lastTurnRoll.baseRoll}{room.lastTurnRoll.autoRolled && <small>Auto</small>}</> :
           <Dices/>}
     </div>
-    {canRoll ? <button className="button gold" disabled={!ready || left <= 0 || (!!step && left > 3500)}
+    {canRoll ? <button className="button gold" disabled={!ready || left <= 0}
       onClick={() => send({ type: "ROLL_TURN_DICE" })}><Dices/>Tirar dado</button> :
-      <span className="turn-wait">{decidingPlayerId ? "Poder activo" : step?.toastText ?? "Esperando tirada"}</span>}
+      <span className="turn-wait">{decidingPlayerId ? "Poder activo" : "Esperando tirada"}</span>}
     {pendingPrompt && <PowerPromptModal key={pendingPrompt.promptId} room={room} prompt={pendingPrompt}/>}
   </div>;
 }
@@ -67,6 +64,8 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
   const board = boards.find(b => b.boardId === race.boardId)!;
   const config = tournamentConfig.races[race.raceNumber - 1]!;
   const runners = playback.runners ?? race.runners;
+  const { step, rolling } = playback;
+  const actor = room.players.find(p => p.playerId === step?.actorPlayerId);
   return <main className="stage stadium">
     <header className="live-heading">
       <div><Radio size={16}/> Carrera {race.raceNumber} / {tournamentConfig.races.length}</div>
@@ -93,7 +92,12 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
       })}
     </ol>
     <BoardTrackS race={race} players={room.players} playback={playback}/>
-    {room.phase === "RACE_ACTIVE" ? <TurnBar room={room}/> :
+    {step ? <div className="turn-bar watching">
+      <strong className="truncate">{actor?.name}</strong>
+      {step.kind === "DICE_ROLLED" && step.diceValues?.length ?
+        <DiceRoller key={step.stepId} values={step.diceValues} rolling={rolling}/> :
+        <span>{step.toastText}</span>}
+    </div> : room.phase === "RACE_ACTIVE" ? <TurnBar room={room}/> :
       <div className="finish-banner">¡Meta!<TieBreak room={room}/></div>}
     <Feed steps={playback.feed}/>
     {intro && !playback.step && <motion.div className="lineup-flash" initial={{ scale: .75 }} animate={{ scale: 1 }}>

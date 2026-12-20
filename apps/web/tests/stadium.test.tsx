@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { athletes, uiTheme, type AnimationFxId, type AnimationStep, type LobbyPlayer } from "@olimpiadas/shared";
 import { BoardTrackS } from "../src/components/BoardTrackS.js";
+import { DiceRoller } from "../src/components/DiceRoller.js";
 import { places } from "../src/components/trackLayout.js";
 import { FxLayer } from "../src/components/FxLayer.js";
 import { PowerPromptModal } from "../src/components/PowerPromptModal.js";
@@ -21,7 +22,7 @@ const owner: Runner = {
 const rival: Runner = { ...owner, playerId: "b", athleteId: "ath_19", position: 12, bonusPoints: 0 };
 const race: Race = { raceNumber: 2, boardId: "board_chaos", activePlayerId: "a", isExtraTurn: true, runners: [owner, rival] };
 const players = [self, other];
-const room = { players, self, roomCode: "AZUL", deadline: 10000, lastTurnRoll: null, stats: {} };
+const room = { players, self, roomCode: "AZUL", deadline: Date.now() + 30_000, lastTurnRoll: null, stats: {} };
 const game = { players: [], orderHistory: [], raceResults: [] };
 
 it("genera las 31 casillas con el tema y el conector en Caos, sin especiales en Clásico", () => {
@@ -39,6 +40,28 @@ it("genera las 31 casillas con el tema y el conector en Caos, sin especiales en 
   expect(view({ ...race, runners: [{ ...owner, isTripped: true }, { ...rival, attachedToPlayerId: "a" }] }))
     .toMatch(/Tropezado.*Garrapata pegada a Ada/);
   expect(view({ ...race, runners: [owner, { ...rival, isEliminated: true }] })).toContain("Eliminados");
+});
+
+it("comparte el arte con fallback entre fichas normales, Garrapata y la bandeja", () => {
+  for (const second of [rival, { ...rival, attachedToPlayerId: "a" }, { ...rival, isEliminated: true }]) {
+    const html = renderToStaticMarkup(<BoardTrackS race={{ ...race, runners: [owner, second] }}
+      players={players} playback={idlePlayback}/>);
+    for (const r of [owner, rival]) {
+      expect(html).toContain("/assets/athletes/" + r.athleteId + ".png");
+      expect(html).toContain(uiTheme.athleteVisuals[r.athleteId].emoji);
+    }
+  }
+});
+
+it("presenta uno o dos dados y solo publica sus valores al terminar el giro", () => {
+  for (const values of [[3], [6, 4]]) {
+    const rolling = renderToStaticMarkup(<DiceRoller values={values} rolling/>);
+    expect(rolling.match(/class="dice-unit"/g)).toHaveLength(values.length);
+    expect(rolling).not.toContain("dice-value");
+    const final = renderToStaticMarkup(<DiceRoller values={values} rolling={false}/>);
+    expect(final.match(/class="dice-value"/g)).toHaveLength(values.length);
+    for (const n of values) expect(final).toContain('class="dice-value">' + n);
+  }
 });
 
 describe("efectos en pista", () => {
@@ -63,9 +86,11 @@ it("resuelve los identificadores de rivales y no muestra el panel al espectador"
     const options = spec.type === "PICK_RIVAL" ? [{ id: "b", label: "b" }] :
       spec.type === "CONFIRM" ? [{ id: "YES", label: "Sí" }, { id: "NO", label: "No" }] :
         spec.options!.map(o => typeof o === "number" ? { id: o, label: String(o) } : o);
-    const prompt = { ...spec, promptId: "123", targetPlayerId: "a", athleteId: athlete.id, options, expiresAt: 10000 };
+    const prompt = { ...spec, promptId: "123", targetPlayerId: "a", athleteId: athlete.id, options, expiresAt: room.deadline };
     const html = renderToStaticMarkup(<PowerPromptModal room={active} prompt={prompt}/>);
     expect(html).toContain(spec.promptText);
+    expect(html).toContain("Ver tablero");
+    expect(spec.timeoutSeconds).toBe(30);
     for (const option of options) expect(html).toContain(spec.type === "PICK_RIVAL" ? "Bea" : option.label);
     expect(renderToStaticMarkup(<PowerPromptModal room={{ ...active, self: other }} prompt={prompt}/>)).toBe("");
   }

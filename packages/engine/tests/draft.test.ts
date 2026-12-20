@@ -98,7 +98,7 @@ test("blind pick privado hasta la revelación, el timeout de 20 s conserva las e
   expect(reveal.serverEvents).toEqual([{
     type: "RACE_LINEUP_REVEALED", raceNumber: 1, assignments: { a: athleteId, b: state.players[1]!.team[1] },
   }]);
-  expect(pendingAction(reveal.state)).toEqual({ type: "TURN_ROLL_TIMEOUT", playerIds: ["a"], timeoutSeconds: 10 });
+  expect(pendingAction(reveal.state)).toEqual({ type: "TURN_ROLL_TIMEOUT", playerIds: ["a"], timeoutSeconds: 20 });
   expect(() => transition(reveal.state, { type: "ROLL_TURN_DICE", playerId: "b" }, sequence())).toThrow(/turno/);
   const auto = transition(reveal.state, { type: "TURN_ROLL_TIMEOUT" }, sequence(3));
   expect(auto.serverEvents).toContainEqual({ type: "TURN_ROLLED", playerId: "a", baseRoll: 3, autoRolled: true });

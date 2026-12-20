@@ -4,6 +4,8 @@ import { CardZoomModal } from "../src/components/AthleteCard.js";
 import { Draft, Reveal } from "../src/screens/Draft.js";
 import { Order } from "../src/screens/Order.js";
 import { Lineup } from "../src/screens/Race.js";
+import { Stadium } from "../src/screens/Stadium.js";
+import { idlePlayback } from "../src/services/animationQueue.js";
 import { useGame } from "../src/store/gameStore.js";
 import type { DraftRoom, OrderRoom, RevealRoom, RoomAt } from "../src/store/room.js";
 
@@ -24,11 +26,35 @@ const a = {
   isHost: true, connected: true, totalPoints: 0, lastInteractionAt: 0,
 };
 const b = { ...a, playerId: "b", name: "Bea", isHost: false };
-const base = { roomCode: "AZUL", self: a, players: [a, b], deadline: Date.now() + 10_000, stats: {}, lastTurnRoll: null };
+const base = { roomCode: "AZUL", self: a, players: [a, b], deadline: Date.now() + 20_000, stats: {}, lastTurnRoll: null };
 const game = { raceResults: [], orderHistory: [], players: [a, b].map(({ playerId }) =>
   ({ playerId, team: [], usedAthleteIds: [] })) };
 
 afterEach(() => { useGame.setState(useGame.getInitialState(), true); });
+
+it("retiene el botón y la decisión privada hasta vaciar la cola incluso si quedan menos de 3 segundos", () => {
+  const active: RoomAt<"RACE_ACTIVE"> = {
+    ...base, deadline: Date.now() + 2500, phase: "RACE_ACTIVE", game: { ...game, race: {
+      boardId: "board_normal", raceNumber: 1, activePlayerId: "a", runners: [], isExtraTurn: false,
+      decidingPlayerId: null, pendingPrompt: null,
+    } },
+  };
+  const power: RoomAt<"RACE_ACTIVE"> = { ...active, game: { ...active.game, race: {
+    ...active.game.race, decidingPlayerId: "a", pendingPrompt: {
+      promptId: "1-2", targetPlayerId: "a", athleteId: "ath_03", hook: "POST_ROLL", type: "CONFIRM",
+      options: [{ id: "YES", label: "Sí" }], expiresAt: active.deadline!, promptText: "¿Saltar?",
+    },
+  } } };
+  useGame.setState({ status: "ready", playback: { ...idlePlayback, step: {
+    stepId: "1", kind: "RUNNER_MOVED", actorPlayerId: "b", toastText: "Avance", feedText: "Avance",
+  } } });
+  for (const room of [active, power]) {
+    expect(renderToStaticMarkup(<Stadium room={room}/>)).not.toMatch(/Tirar dado|Decisión de poder/);
+  }
+  useGame.setState({ playback: idlePlayback });
+  expect(renderToStaticMarkup(<Stadium room={active}/>)).toContain("Tirar dado");
+  expect(renderToStaticMarkup(<Stadium room={power}/>)).toContain("Decisión de poder");
+});
 
 it("habilita el dado solo a los empatados que tienen una tirada pendiente", () => {
   const c = { ...b, playerId: "c", name: "Cris" };

@@ -32,14 +32,14 @@ test("dos grupos de empate simultáneos nunca se mezclan aunque saquen los mismo
   expect(order).toEqual(["d", "b", "a", "c"]);
 });
 
-test("la ronda oculta los dados parciales y el timeout de 10 s solo completa los que faltan", () => {
+test("la ronda oculta los dados parciales y el timeout de 20 s solo completa los que faltan", () => {
   const lobby = createTournament(["a", "b", "c"]);
   const start = transition(lobby, { type: "START_MATCH", playerId: "a" }, sequence()).state;
   const first = transition(start, { type: "ROLL_ORDER_DICE", playerId: "b" }, sequence(5));
   expect(first.serverEvents).toEqual([]);
   expect(playerView(first.state, "c")).not.toHaveProperty("dice.pendingRolls");
   expect(pendingAction(first.state)).toEqual({
-    type: "ORDER_ROLL_TIMEOUT", playerIds: ["a", "c"], timeoutSeconds: 10,
+    type: "ORDER_ROLL_TIMEOUT", playerIds: ["a", "c"], timeoutSeconds: 20,
   });
   expect(() => transition(first.state, { type: "ROLL_ORDER_DICE", playerId: "b" }, sequence())).toThrow(/pendiente/);
   const tie = transition(first.state, { type: "ORDER_ROLL_TIMEOUT" }, sequence(3, 5));
