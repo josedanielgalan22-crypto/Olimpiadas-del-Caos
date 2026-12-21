@@ -96,6 +96,7 @@ export class AnimationQueue {
     }
     this.update({ runners: this.frame.runners!.map(r => {
       if (kind === "RUNNER_TRIPPED" && r.playerId === actor) return { ...r, isTripped: true };
+      if (kind === "RUNNER_STOOD_UP" && r.playerId === actor) return { ...r, isTripped: false };
       if (kind === "RUNNER_ELIMINATED" && step.targetPlayerIds?.includes(r.playerId)) return { ...r, isEliminated: true };
       return r;
     }) });

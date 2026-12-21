@@ -55,6 +55,7 @@ export interface AnimationStep {
     | "RUNNER_MOVED"
     | "TILE_TRIGGERED"
     | "RUNNER_TRIPPED"
+    | "RUNNER_STOOD_UP"
     | "RUNNER_ELIMINATED"
     | "POINTS_AWARDED"
     | "EXTRA_TURN_GRANTED";
@@ -83,6 +84,7 @@ export type ClientCommand =
   | { type: "CONFIRM_DRAFT_PICK"; athleteId: string } // Jugador en turno (límite 25s)
   | { type: "SELECT_RACE_ATHLETE"; athleteId: string } // Blind pick previo a carrera
   | { type: "ROLL_TURN_DICE" } // Pulsación manual en turno de carrera (límite 20s)
+  | { type: "STAND_UP" } // Consume el turno de recuperación sin tirar el dado.
   | { type: "SUBMIT_POWER_DECISION"; promptId: string; decision: unknown } // Poder activo (límite 30s)
   | { type: "PING_ALIVE" } // Reinicia alerta de AFK (45s)
   | { type: "LEAVE_MATCH" } // Abandono voluntario sin penalización
@@ -102,6 +104,7 @@ export type ServerEvent =
   | { type: "DRAFT_PICK_CONFIRMED"; playerId: string; athleteId: string; autoPicked: boolean }
   | { type: "RACE_LINEUP_REVEALED"; raceNumber: number; assignments: Record<string, string> }
   | { type: "TURN_ROLL_PROMPT"; activePlayerId: string; isExtraTurn: boolean; expiresAt: number }
+  | { type: "STAND_UP_PROMPT"; activePlayerId: string; isExtraTurn: boolean; expiresAt: number }
   | { type: "POWER_DECISION_PROMPT"; prompt: ActivePowerPrompt }
   | { type: "ANIMATION_BATCH"; steps: AnimationStep[] } // Se reproduce en cola estricta (AnimationQueue)
   | { type: "AFK_WARNING"; secondsRemaining: number } // Enviado solo al jugador afectado a los 45s

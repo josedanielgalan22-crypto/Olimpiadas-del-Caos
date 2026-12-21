@@ -24,6 +24,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("CONFIRM_DRAFT_PICK"), athleteId }),
   z.strictObject({ type: z.literal("SELECT_RACE_ATHLETE"), athleteId }),
   z.strictObject({ type: z.literal("ROLL_TURN_DICE") }),
+  z.strictObject({ type: z.literal("STAND_UP") }),
   z.strictObject({
     type: z.literal("SUBMIT_POWER_DECISION"), promptId: z.string().min(1).max(64),
     decision: z.union([z.string().max(64), z.number().int(), z.boolean()]),

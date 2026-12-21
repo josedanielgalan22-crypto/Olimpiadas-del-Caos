@@ -52,6 +52,7 @@ it("sirve Express y rechaza comandos internos, cosméticos inválidos e identida
   expect(await a.send({ type: "START_MATCH" })).toEqual({ ok: false, code: "NO_SESSION" });
   for (const cmd of [null, { ...create, avatarId: "falso" }, { ...create, playerName: "   " },
     { type: "ORDER_ROLL_TIMEOUT" }, { type: "REMOVE_PLAYER", playerId: "otro" },
+    { type: "STAND_UP_TIMEOUT" }, { type: "STAND_UP", playerId: "otro" },
     { ...create, type: "JOIN_ROOM", roomCode: "abcd" },
     { type: "LEAVE_MATCH", playerId: "otro" }, { type: "ROLL_TURN_DICE", roll: 6 }]) {
     expect(await a.send(cmd)).toEqual({ ok: false, code: "INVALID_COMMAND" });

@@ -83,7 +83,8 @@ export class PowerRuntime {
         return value;
       },
       ask: overrides => {
-        if (turn.isReactiveMove || race.pendingPrompt) return;
+        // Tampoco se puede activar un poder fuera de turno estando en el suelo (Garrapata).
+        if (owner.isTripped || turn.isReactiveMove || race.pendingPrompt) return;
         if (this.decision !== undefined) return this.decision;
         if (!requiresInput) throw new Error(`El poder ${effectId} no admite decisiones`);
         const spec = { ...requiresInput, ...overrides };
@@ -193,25 +194,24 @@ export class PowerRuntime {
       .map(call => ({ ...call, targetId: call.ownerId === actor.playerId ? others[0]!.playerId : actor.playerId }));
   }
 
-  private reactiveMove(runner: Runner, toTile: number, swapFrom?: number) {
-    const start = swapFrom ?? runner.position;
+  private reactiveMove(runner: Runner, toTile: number, teleportFrom?: number) {
+    const start = teleportFrom ?? runner.position;
     if (toTile === start || !isActive(runner) || raceIsOver(this.race)) return;
     const parent = this.movementTurn;
     // El desplazado es el actor de los contactos, sin cambiar el titular del turno.
     this.movementTurn = {
       ...this.turn, activePlayerId: runner.playerId, isReactiveMove: true, stopped: false,
-      calculatedMove: toTile - start, calls: [], dice: [], userDecision: undefined,
+      calculatedMove: toTile - start, calls: [], dice: [], userDecision: undefined, ignoreTile: false,
     };
     try {
-      if (swapFrom === undefined) this.walk();
+      if (teleportFrom === undefined) this.walk();
       else this.notifyMove(runner, start);
       if (runner.position === start || !isActive(runner) || raceIsOver(this.race)) return;
       for (const call of this.shareCalls()) {
         if (!isActive(runner) || raceIsOver(this.race)) return;
         this.invoke(call);
       }
-      // Solo los poderes de aterrizaje que actúan sobre rivales, nunca la casilla ni el dado.
-      if (isActive(runner) && definition(runner).scope === "OTHERS") this.fire("ON_LAND", [runner]);
+      this.land();
     } finally {
       this.movementTurn = parent;
     }
@@ -245,30 +245,37 @@ export class PowerRuntime {
     this.fire("ON_OTHER_MOVE", this.active.filter(r => r !== runner), runner);
   }
 
+  private chain?: Set<string>;
+
   land() {
     const { race, turn, actor } = this;
-    if (turn.ignoreTile || turn.isReactiveMove || raceIsOver(race)) return;
-    const before = race.runners.map(r => r.position);
-    const tripped = actor.isTripped;
-    const { triggeredTile: tile, bonusPoints, tileTriggersThisTurn } = applyLanding(race, turn.tileTriggersThisTurn);
-    if (!tile) return;
-    turn.tileTriggersThisTurn = tileTriggersThisTurn;
-    this.step("TILE_TRIGGERED", actor, uiTheme.tiles[tile.type].label, { fromTile: tile.index, toTile: actor.position });
-    // En un intercambio se anima antes al desplazado, igual que al asignar lastPositionSeq.
-    const changed = race.runners.filter((r, i) => r.position !== before[i])
-      .sort((a, b) => a.lastPositionSeq - b.lastPositionSeq);
-    if (!tripped && actor.isTripped) this.announceTrip(actor);
-    if (bonusPoints) this.step("POINTS_AWARDED", actor, "+1 punto", { deltaPoints: bonusPoints });
-    for (const runner of changed) {
-      const from = before[race.runners.indexOf(runner)]!;
-      this.recordMove(runner, from);
-      this.notifyMove(runner, from);
-      // WARP, BOOST, etc. prolongan el mismo trayecto de la pareja sin repetir el poder.
-      for (const passenger of this.active) {
-        if (passenger.attachedToPlayerId !== runner.playerId || passenger.position !== from) continue;
-        this.reactiveMove(passenger, runner.position);
-        if (runner.finished || passenger.position !== runner.position) passenger.attachedToPlayerId = null;
+    if (!isActive(actor) || raceIsOver(race)) return;
+    const parent = this.chain;
+    const visited = this.chain = parent ?? new Set<string>();
+    const arrival = actor.lastPositionSeq;
+    try {
+      // Los efectos propios de una tirada (dobles, salto) se consumen solo en la llegada inicial.
+      const power = definition(actor);
+      if (!turn.isReactiveMove || power.scope === "OTHERS" || power.params.immuneToTrip) {
+        this.fire("ON_LAND", [actor]);
       }
+      if (turn.ignoreTile || actor.lastPositionSeq !== arrival) return;
+      applyLanding(race, actor, race.turn!, visited, {
+        trigger: tile => this.step("TILE_TRIGGERED", actor, uiTheme.tiles[tile.type].label, {
+          fromTile: tile.index, toTile: tile.index,
+        }),
+        move: (to, teleport) => {
+          if (!teleport) return this.reactiveMove(actor, to);
+          const from = actor.position;
+          this.place(actor, to);
+          this.reactiveMove(actor, to, from);
+        },
+        swap: other => this.swap(actor, other),
+        trip: () => this.trip(actor),
+        award: deltaPoints => this.step("POINTS_AWARDED", actor, "+1 punto", { deltaPoints }),
+      });
+    } finally {
+      this.chain = parent;
     }
   }
 }

@@ -65,6 +65,15 @@ it("retira cada toast tras 1800 ms, mantiene cinco entradas y cancela el trabajo
   expect(frame).toEqual(idlePlayback);
 });
 
+it("mantiene las estrellas hasta el paso de levantarse y registra la recuperación en la crónica", () => {
+  queue.enqueue({ ...batch, steps: [step("1", "RUNNER_TRIPPED"), step("2", "RUNNER_STOOD_UP")] });
+  vi.advanceTimersByTime(times.powerFxDuration - 1);
+  expect(frame.runners?.[0]?.isTripped).toBe(true);
+  vi.advanceTimersByTime(1);
+  expect(frame.runners?.[0]?.isTripped).toBe(false);
+  expect(frame.feed.map(s => s.kind)).toEqual(["RUNNER_STOOD_UP", "RUNNER_TRIPPED"]);
+});
+
 it("actualiza el marcador cuando llega la estrella y respeta el orden de eliminación", () => {
   queue.enqueue({ ...batch, steps: [
     { ...step("1", "POINTS_AWARDED"), deltaPoints: 3 },

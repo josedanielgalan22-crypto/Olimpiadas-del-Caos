@@ -21,7 +21,7 @@ function frame(race: RaceState, stage: TurnFrame["stage"]): TurnFrame {
   const start = race.runners.find(r => r.playerId === activePlayerId)!.position;
   return {
     activePlayerId, isExtraTurn, raceNumber, lastGlobalBaseRoll, lastGlobalFinalMove,
-    startingGaps: race.runners.filter(isActive).map(r => r.position - start),
+    startPosition: start, startingGaps: race.runners.filter(isActive).map(r => r.position - start),
     stage, calls: [], reactionKeys: [], rollRequested: false, baseRoll: null, calculatedMove: 0,
     isReactiveMove: false, ignoreModifiers: false, skipRoll: false, tileTriggersThisTurn: 0,
     dice: [], stopped: false, stolen: false, ignoreTile: false,
@@ -54,6 +54,8 @@ function selectNextRunner(runtime: PowerRuntime) {
 
 function modifyRoll(runtime: PowerRuntime) {
   const { active, turn, actor } = runtime;
+  // El robo transfiere el avance completo. El rival ya no dispone de una tirada que modificar.
+  if (turn.stolen) return;
   const owners = active.filter(r => {
     const { scope } = definition(r);
     return scope === "ALL" || (r === actor ? scope === "SELF" : scope === "OTHERS");
@@ -62,7 +64,6 @@ function modifyRoll(runtime: PowerRuntime) {
   for (const call of runtime.calls("MODIFY_ROLL", owners)) {
     const priority = definition(runtime.runner(call.ownerId)).priority;
     if (turn.ignoreModifiers && (priority === 20 || priority === 30)) continue;
-    if (turn.stolen && priority < 40) continue;
     runtime.invoke(call);
   }
   turn.calculatedMove = Math.max(0, turn.calculatedMove);
@@ -80,28 +81,42 @@ function closeRace(runtime: PowerRuntime) {
   race.turn = null;
 }
 
+type StandUpAction = "STAND_UP" | "STAND_UP_TIMEOUT";
+
 function run(
-  previous: RaceState, rng: RngProvider, nowMs: number, input: "START" | "ROLL" | "CONTINUE" | PowerDecision,
+  previous: RaceState, rng: RngProvider, nowMs: number,
+  input: "START" | "ROLL" | "CONTINUE" | StandUpAction | PowerDecision,
 ): TurnResult {
   if (raceIsOver(previous)) throw new Error("La carrera ya ha terminado");
   const race = structuredClone(previous);
   const runtime = new PowerRuntime(race, rng, nowMs);
   if (!isActive(runtime.actor)) throw new Error("Corredor activo inválido");
+  const skipped: string[] = [];
   if (typeof input === "object") {
     runtime.decision = readDecision(race, input, rng, nowMs);
     race.pendingPrompt = null;
+  } else if (input === "STAND_UP" || input === "STAND_UP_TIMEOUT") {
+    if (race.turn?.stage !== "STAND_UP" || !runtime.actor.isTripped || race.pendingPrompt) {
+      throw new Error("No hay un tropiezo pendiente de resolver");
+    }
+    // Consumir la acción una sola vez, aunque el siguiente corredor también deba levantarse.
+    runtime.actor.isTripped = false;
+    skipped.push(runtime.actor.playerId);
+    runtime.step("RUNNER_STOOD_UP", runtime.actor,
+      input === "STAND_UP" ? "Se levanta y pierde el turno" : "Se levanta automáticamente y pierde el turno");
+    race.turn.stage = "END";
   } else {
     if (race.pendingPrompt) throw new Error("Hay una decisión de poder pendiente");
     if (input === "START" && race.turn) throw new Error("La carrera ya está iniciada");
+    if (input === "ROLL" && race.turn?.stage === "STAND_UP") throw new Error("Debes levantarte sin tirar el dado");
     race.turn ??= frame(race, "ON_RACE_START");
     race.turn.rollRequested = input === "ROLL";
   }
-  const skipped: string[] = [];
   let baseRoll: number | null = null;
   // Cada punto de espera conserva la fase y las invocaciones aún sin resolver.
   pipeline: while (!raceIsOver(race)) {
     const { turn, actor } = runtime;
-    if (actor.isEliminated) {
+    if (!isActive(actor)) {
       turn.calls = [];
       turn.stage = "END";
     }
@@ -123,15 +138,13 @@ function run(
         for (const key of Object.keys(actor.powerCooldowns)) {
           actor.powerCooldowns[key] = Math.max(0, actor.powerCooldowns[key]! - 1);
         }
-        if (actor.isTripped && !definition(actor).params.immuneToTrip) {
-          actor.isTripped = false;
-          skipped.push(actor.playerId);
-          turn.stage = "END";
-        } else {
-          turn.stage = "PRE_ROLL";
-          turn.calls = runtime.calls("ON_TURN_START", [actor]);
-        }
+        // Los pasivos de inicio se aplican una vez, antes de esperar la acción del jugador.
+        turn.stage = actor.isTripped && !definition(actor).params.immuneToTrip ? "STAND_UP" : "PRE_ROLL";
+        turn.calls = runtime.calls("ON_TURN_START", [actor]);
         break;
+      case "STAND_UP":
+        turn.rollRequested = false;
+        break pipeline;
       case "PRE_ROLL":
         if (turn.skipRoll) {
           skipped.push(actor.playerId);
@@ -181,11 +194,17 @@ function run(
         turn.calls = runtime.shareCalls();
         break;
       case "ON_LAND":
-        runtime.fire("ON_LAND", [actor]);
         if (turn.calculatedMove > 0) runtime.land();
+        else if (definition(actor).scope === "SELF") runtime.fire("ON_LAND", [actor]);
         turn.stage = "END";
         break;
       case "END":
+        for (const runner of runtime.active) {
+          if (runner.attachedToPlayerId && runner.position !== runtime.runner(runner.attachedToPlayerId).position) {
+            runner.attachedToPlayerId = null;
+          }
+        }
+        turn.calculatedMove = Math.max(0, actor.position - turn.startPosition);
         runtime.fire("ON_OTHER_TURN_END", others, actor);
         if (!raceIsOver(race)) advance(runtime);
         break;
@@ -205,6 +224,10 @@ export function startRace(race: RaceState, rng: RngProvider, nowMs = 0): TurnRes
 
 export function resolveTurn(race: RaceState, rng: RngProvider, nowMs = 0): TurnResult {
   return run(race, rng, nowMs, "ROLL");
+}
+
+export function standUp(race: RaceState, rng: RngProvider, nowMs = 0, action: StandUpAction = "STAND_UP"): TurnResult {
+  return run(race, rng, nowMs, action);
 }
 
 export function resumePower(race: RaceState, action: PowerDecision, rng: RngProvider, nowMs = 0): TurnResult {

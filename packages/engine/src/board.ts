@@ -118,52 +118,75 @@ export interface MoveResult {
   bonusPoints: number;
 }
 
-export function resolveMove(race: RaceState, distance: number, tileTriggersThisTurn = 0): MoveResult {
-  const playerId = race.activePlayerId;
-  const start = race.runners.find(r => r.playerId === playerId)!;
-  const moved = moveRunners(race, [{ playerId, toTile: start.position + Math.max(0, distance) }]);
-  return applyLanding(moved, tileTriggersThisTurn);
+interface LandingEffects {
+  trigger(tile: SpecialTile): void;
+  move(to: number, teleport: boolean): void;
+  swap(other: Runner): void;
+  trip(): void;
+  award(points: number): void;
 }
 
-export function applyLanding(moved: RaceState, tileTriggersThisTurn: number): MoveResult {
-  const board = boards.find(b => b.boardId === moved.boardId)!;
-  const playerId = moved.activePlayerId;
-  const runner = moved.runners.find(r => r.playerId === playerId)!;
-  const result: MoveResult = { race: moved, triggeredTile: null, tileTriggersThisTurn, bonusPoints: 0 };
-  if (runner.finished || tileTriggersThisTurn >= board.maxTileTriggersPerTurn) return result;
+// Cada llegada usa el mismo despachador. SWAP se reserva para los dos participantes
+// antes de moverlos para que el desplazado no deshaga el intercambio.
+export function applyLanding(
+  race: RaceState, runner: Runner, budget: { tileTriggersThisTurn: number },
+  visited: Set<string>, effects: LandingEffects,
+) {
+  const board = boards.find(b => b.boardId === race.boardId)!;
+  if (!isActive(runner) || raceIsOver(race) || budget.tileTriggersThisTurn >= board.maxTileTriggersPerTurn) return;
   const tile = board.specialTiles.find(t => t.index === runner.position);
-  if (!tile) return result;
-
-  // Solo se consulta la casilla de llegada del dado. Los efectos desplazan sin volver a aterrizar.
-  result.triggeredTile = tile;
-  result.tileTriggersThisTurn++;
+  if (!tile) return;
+  const key = JSON.stringify([tile.index, tile.type === "SWAP" ? null : runner.playerId]);
+  if (visited.has(key)) return;
+  visited.add(key);
+  budget.tileTriggersThisTurn++;
+  effects.trigger(tile);
   switch (tile.type) {
     case "BOOST":
     case "BACK":
-      applyMovements(moved, [{ playerId, toTile: runner.position + tile.value }]);
-      break;
+      return effects.move(runner.position + tile.value, false);
     case "WARP":
     case "RESET_START":
-      applyMovements(moved, [{ playerId, toTile: tile.targetIndex }]);
-      break;
+      return effects.move(tile.targetIndex, true);
     case "TRIP":
-      runner.isTripped = true;
-      break;
+      return effects.trip();
     case "BONUS_PT":
       runner.bonusPoints += tile.value;
-      result.bonusPoints = tile.value;
-      break;
+      return effects.award(tile.value);
     case "SWAP": {
-      const ahead = moved.runners.filter(r => isActive(r) && r.position > runner.position)
+      const ahead = race.runners.filter(r => isActive(r) && r.position > runner.position)
         .sort((a, b) => a.position - b.position || a.lastPositionSeq - b.lastPositionSeq)[0];
-      if (ahead) {
-        applyMovements(moved, [
-          { playerId: ahead.playerId, toTile: runner.position },
-          { playerId, toTile: ahead.position },
-        ]);
-      }
-      break;
+      if (ahead) effects.swap(ahead);
     }
   }
+}
+
+export function resolveMove(race: RaceState, distance: number, tileTriggersThisTurn = 0): MoveResult {
+  const playerId = race.activePlayerId;
+  const start = race.runners.find(r => r.playerId === playerId)!.position;
+  const moved = moveRunners(race, [{ playerId, toTile: start + distance }]);
+  const actor = moved.runners.find(r => r.playerId === playerId)!;
+  const result: MoveResult = { race: moved, triggeredTile: null, tileTriggersThisTurn, bonusPoints: 0 };
+  const visited = new Set<string>();
+  function land(runner: Runner) {
+    applyLanding(moved, runner, result, visited, {
+      trigger(tile) { result.triggeredTile ??= tile; },
+      move(toTile) {
+        applyMovements(moved, [{ playerId: runner.playerId, toTile }]);
+        land(runner);
+      },
+      swap(other) {
+        applyMovements(moved, [
+          { playerId: other.playerId, toTile: runner.position },
+          { playerId: runner.playerId, toTile: other.position },
+        ]);
+        land(other);
+        land(runner);
+      },
+      trip() { runner.isTripped = true; },
+      award(points) { if (runner === actor) result.bonusPoints += points; },
+    });
+  }
+  if (actor.position !== start) land(actor);
   return result;
 }

@@ -58,12 +58,19 @@ const board = z.strictObject({
   name: text,
   startIndex: z.literal(0),
   finishIndex: z.literal(30),
-  maxTileTriggersPerTurn: z.literal(1),
+  maxTileTriggersPerTurn: z.literal(32),
   specialTiles: z.array(specialTile),
 }).refine(({ boardId, specialTiles }) => {
   const expected = boardId === "board_normal" ? 0 : 14;
   return specialTiles.length === expected && new Set(specialTiles.map(tile => tile.index)).size === expected;
-}, "Cantidad o índices de casillas especiales incorrectos");
+}, "Cantidad o índices de casillas especiales incorrectos").refine(({ specialTiles }) => {
+  const bonuses = new Set(specialTiles.filter(t =>
+    ["BOOST", "BACK", "WARP", "BONUS_PT"].includes(t.type)).map(t => t.index));
+  return specialTiles.every(tile => {
+    if (tile.type === "BOOST" || tile.type === "BACK") return !bonuses.has(tile.index + tile.value);
+    return tile.type !== "WARP" || !bonuses.has(tile.targetIndex);
+  });
+}, "Una casilla de desplazamiento no puede terminar en otro bonus");
 
 export const boardsSchema = z.strictObject({
   boards: z.array(board).length(2).refine(

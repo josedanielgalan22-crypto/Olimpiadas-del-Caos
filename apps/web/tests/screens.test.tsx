@@ -32,11 +32,11 @@ const game = { raceResults: [], orderHistory: [], players: [a, b].map(({ playerI
 
 afterEach(() => { useGame.setState(useGame.getInitialState(), true); });
 
-it("retiene el botón y la decisión privada hasta vaciar la cola incluso si quedan menos de 3 segundos", () => {
+it("espera al fin de la cola para tirar, levantarse o decidir incluso si quedan menos de 3 segundos", () => {
   const active: RoomAt<"RACE_ACTIVE"> = {
     ...base, deadline: Date.now() + 2500, phase: "RACE_ACTIVE", game: { ...game, race: {
       boardId: "board_normal", raceNumber: 1, activePlayerId: "a", runners: [], isExtraTurn: false,
-      decidingPlayerId: null, pendingPrompt: null,
+      decidingPlayerId: null, pendingPrompt: null, mustStandUp: false,
     } },
   };
   const power: RoomAt<"RACE_ACTIVE"> = { ...active, game: { ...active.game, race: {
@@ -48,12 +48,16 @@ it("retiene el botón y la decisión privada hasta vaciar la cola incluso si que
   useGame.setState({ status: "ready", playback: { ...idlePlayback, step: {
     stepId: "1", kind: "RUNNER_MOVED", actorPlayerId: "b", toastText: "Avance", feedText: "Avance",
   } } });
-  for (const room of [active, power]) {
-    expect(renderToStaticMarkup(<Stadium room={room}/>)).not.toMatch(/Tirar dado|Decisión de poder/);
+  const fallen: RoomAt<"RACE_ACTIVE"> = { ...active, game: { ...active.game, race: {
+    ...active.game.race, mustStandUp: true,
+  } } };
+  for (const room of [active, power, fallen]) {
+    expect(renderToStaticMarkup(<Stadium room={room}/>)).not.toMatch(/Tirar dado|Decisión de poder|Levantarse/);
   }
   useGame.setState({ playback: idlePlayback });
   expect(renderToStaticMarkup(<Stadium room={active}/>)).toContain("Tirar dado");
   expect(renderToStaticMarkup(<Stadium room={power}/>)).toContain("Decisión de poder");
+  expect(renderToStaticMarkup(<Stadium room={fallen}/>)).toContain("Levantarse");
 });
 
 it("habilita el dado solo a los empatados que tienen una tirada pendiente", () => {

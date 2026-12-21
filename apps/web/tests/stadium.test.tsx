@@ -7,6 +7,7 @@ import { places } from "../src/components/trackLayout.js";
 import { FxLayer } from "../src/components/FxLayer.js";
 import { PowerPromptModal } from "../src/components/PowerPromptModal.js";
 import { scoreParts, TournamentPodium } from "../src/screens/Results.js";
+import { Stadium } from "../src/screens/Stadium.js";
 import { idlePlayback } from "../src/services/animationQueue.js";
 import type { Race, RoomAt, Runner } from "../src/store/room.js";
 
@@ -78,7 +79,7 @@ describe("efectos en pista", () => {
 
 it("resuelve los identificadores de rivales y no muestra el panel al espectador", () => {
   const active: RoomAt<"RACE_ACTIVE"> = { ...room, phase: "RACE_ACTIVE", game: { ...game, race:
-    { ...race, decidingPlayerId: "a", pendingPrompt: null } } };
+    { ...race, decidingPlayerId: "a", pendingPrompt: null, mustStandUp: false } } };
   const interactive = athletes.filter(a => a.requiresInput);
   expect(interactive).toHaveLength(11);
   for (const athlete of interactive) {
@@ -94,6 +95,24 @@ it("resuelve los identificadores de rivales y no muestra el panel al espectador"
     for (const option of options) expect(html).toContain(spec.type === "PICK_RIVAL" ? "Bea" : option.label);
     expect(renderToStaticMarkup(<PowerPromptModal room={{ ...active, self: other }} prompt={prompt}/>)).toBe("");
   }
+});
+
+it("solo el jugador que debe levantarse ve el botón y nadie puede tirar en ese turno", () => {
+  const active: RoomAt<"RACE_ACTIVE"> = { ...room, phase: "RACE_ACTIVE", game: { ...game, race: {
+    ...race, runners: [{ ...owner, isTripped: true }, rival], decidingPlayerId: null, pendingPrompt: null,
+    mustStandUp: true,
+  } } };
+  const mine = renderToStaticMarkup(<Stadium room={active}/>);
+  const theirs = renderToStaticMarkup(<Stadium room={{ ...active, self: other }}/>);
+  expect(mine).toContain("Levantarse");
+  expect(mine).toContain("Levantarte consume este turno");
+  expect(mine).toContain("20 s");
+  expect(theirs).toContain("Ada debe levantarse");
+  expect(theirs).not.toContain("Levantarse");
+  expect(mine + theirs).not.toMatch(/Tirar dado|Decide tu poder|<dialog/);
+  active.game.race.mustStandUp = false;
+  active.game.race.runners[0]!.isTripped = false;
+  expect(renderToStaticMarkup(<Stadium room={active}/>)).toContain("Tirar dado");
 });
 
 it("separa puesto, casillas y poderes y reserva la revancha al anfitrión", () => {

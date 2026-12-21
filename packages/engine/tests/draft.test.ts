@@ -136,7 +136,7 @@ test("torneo completo con Ã³rdenes independientes, cuatro alineaciones, inversiÃ
     expect(race.runners.map(r => r.playerId)).toEqual(order);
     expect(race.moveSequenceCounter).toBe(0);
     // Mismo recorrido para todos sin casillas especiales. El tercero y cuarto empatan en 26.
-    for (const [round, roll] of [5, 5, 5, 4, 3, 4, 4].entries()) {
+    for (const [round, roll] of [5, 5, 5, 3, 4, 4, 4].entries()) {
       for (const playerId of round === 6 ? order.slice(0, 2) : order) {
         const turn = transition(state, { type: "ROLL_TURN_DICE", playerId }, sequence(roll));
         for (const step of turn.animationSteps) expect(step.stepId).toBe(String(++stepId));

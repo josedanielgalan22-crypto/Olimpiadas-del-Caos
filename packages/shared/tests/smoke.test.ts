@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
 import { athletes, boards, tournamentConfig, uiTheme } from "../src/index.js";
+import { boardsSchema } from "../src/schemas.js";
+
+test.each([4, 14, 15])("rechaza un BOOST en %i que llevaría a un punto o a otro desplazamiento", index => {
+  const copy = structuredClone(boards);
+  const chaos = copy.find(b => b.boardId === "board_chaos")!;
+  chaos.specialTiles.find(t => t.type === "BOOST")!.index = index;
+  expect(boardsSchema.safeParse({ boards: copy }).success).toBe(false);
+});
 
 test("el catálogo tiene 36 atletas distintos y una entrada visual para cada ID", () => {
   const ids = athletes.map(athlete => athlete.id);

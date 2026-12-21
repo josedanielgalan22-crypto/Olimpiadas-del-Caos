@@ -27,6 +27,11 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
 - En la selección de carrera, `game.selection` es la elección propia y `game.confirmedIds`
   solo indica quién confirmó. Las asignaciones se publican en `RACE_LINEUP_REVEALED`.
   Solo el dueño de la decisión recibe `POWER_DECISION_PROMPT`.
+- Si `game.race.mustStandUp` es verdadero, la sala recibe `STAND_UP_PROMPT` y el jugador
+  en turno solo puede enviar `STAND_UP` como acción de carrera. Se levanta sin tirar
+  ni usar poderes activos. Los poderes pasivos siguen funcionando. Si pasan 20 segundos
+  tras las animaciones, el servidor lo levanta sin reiniciar su reloj AFK. En ambos
+  casos se publica `RUNNER_STOOD_UP` en la cola y termina el turno.
 - Envía `PING_ALIVE` al confirmar presencia manualmente. El transporte ya gestiona sus
   propios latidos. `LEAVE_MATCH` libera el asiento y revoca el token. En el podio,
   `REQUEST_REMATCH` del anfitrión devuelve la sala al lobby con las puntuaciones a cero.

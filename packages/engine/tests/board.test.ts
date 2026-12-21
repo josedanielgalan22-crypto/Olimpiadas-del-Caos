@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { boards } from "@olimpiadas/shared";
 import {
-  moveRunners, raceIsOver, raceStandings, resolveMove, resolveTurn,
+  moveRunners, raceIsOver, raceStandings, resolveMove, resolveTurn, standUp, startRace,
 } from "../src/index.js";
 import { sequence, track } from "./helpers.js";
 
@@ -17,8 +18,8 @@ test("las 29 casillas interiores del circuito Clásico son normales", () => {
 });
 
 test.each([
-  [4, "BOOST", 6], [14, "BOOST", 16], [24, "BOOST", 26],
-  [9, "BACK", 7], [17, "BACK", 15], [27, "BACK", 25],
+  [3, "BOOST", 5], [24, "BOOST", 26],
+  [9, "BACK", 7], [17, "BACK", 15],
   [12, "WARP", 18], [23, "RESET_START", 0],
 ] as const)("Caos %i → %s hasta %i solo dispara una casilla", (index, type, target) => {
   const initial = track();
@@ -31,12 +32,28 @@ test.each([
   expect(initial.runners[0]?.position).toBe(0);
 });
 
-test("tras WARP, un segundo aterrizaje en el mismo turno no activa RESET_START", () => {
+test("ningún desplazamiento fijo desemboca en otro bonus", () => {
+  for (const board of boards) for (const tile of board.specialTiles) {
+    if (!("targetIndex" in tile) && tile.type !== "BOOST" && tile.type !== "BACK") continue;
+    const to = "targetIndex" in tile ? tile.targetIndex : tile.index + tile.value;
+    const dest = board.specialTiles.find(t => t.index === to);
+    expect(["BOOST", "BACK", "WARP", "BONUS_PT"]).not.toContain(dest?.type);
+  }
+});
+
+test("el límite de seguridad detiene la cadena sin revertir el último movimiento", () => {
+  const limit = boards.find(b => b.boardId === "board_chaos")!.maxTileTriggersPerTurn;
+  const result = resolveMove(track(), 19, limit - 1);
+  expect(result.race.runners[0]).toMatchObject({ position: 21, isTripped: false });
+  expect(result.tileTriggersThisTurn).toBe(limit);
+});
+
+test("tras WARP, un segundo aterrizaje en el mismo turno activa RESET_START", () => {
   const warp = resolveMove(track(), 12);
   const second = resolveMove(warp.race, 5, warp.tileTriggersThisTurn);
-  expect(second.race.runners[0]).toMatchObject({ position: 23, lastPositionSeq: 3 });
-  expect(second.triggeredTile).toBeNull();
-  expect(second.tileTriggersThisTurn).toBe(1);
+  expect(second.race.runners[0]).toMatchObject({ position: 0, lastPositionSeq: 4 });
+  expect(second.triggeredTile?.type).toBe("RESET_START");
+  expect(second.tileTriggersThisTurn).toBe(2);
 });
 
 test.each([6, 16, 25])("BONUS_PT en %i da un punto en cada visita", index => {
@@ -52,7 +69,12 @@ test.each([6, 16, 25])("BONUS_PT en %i da un punto en cada visita", index => {
 test.each([11, 21])("TRIP en %i consume un turno sin tirar y luego se limpia", index => {
   const initial = resolveMove(track(), index).race;
   expect(initial.runners[0]?.isTripped).toBe(true);
-  const skipped = resolveTurn(initial, sequence());
+  const waiting = startRace(initial, sequence());
+  expect(waiting.race.activePlayerId).toBe("a");
+  expect(waiting.race.turn?.stage).toBe("STAND_UP");
+  expect(waiting.race.runners[0]?.isTripped).toBe(true);
+  expect(() => resolveTurn(waiting.race, sequence())).toThrow(/levantarte/);
+  const skipped = standUp(waiting.race, sequence());
   expect(skipped.baseRoll).toBeNull();
   expect(skipped.skipped).toEqual(["a"]);
   expect(skipped.race.activePlayerId).toBe("b");
@@ -69,13 +91,13 @@ test("SWAP elige al más próximo por delante y al más antiguo en caso de empat
   const { race, tileTriggersThisTurn } = resolveMove(initial, 4);
   const { steps } = resolveTurn(initial, sequence(4));
   expect(initial).toEqual(snapshot);
-  expect(tileTriggersThisTurn).toBe(1);
+  expect(tileTriggersThisTurn).toBe(2);
   expect(race.runners.map(r => [r.playerId, r.position, r.lastPositionSeq])).toEqual([
-    ["a", 23, 7], ["b", 23, 2], ["c", 20, 6], ["d", 25, 3],
+    ["a", 0, 8], ["b", 23, 2], ["c", 20, 6], ["d", 25, 3],
   ]);
-  expect(race.moveSequenceCounter).toBe(7);
-  expect(raceStandings(race.runners)).toEqual(["d", "b", "a", "c"]);
-  expect(steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.actorPlayerId)).toEqual(["a", "c", "a"]);
+  expect(race.moveSequenceCounter).toBe(8);
+  expect(raceStandings(race.runners)).toEqual(["d", "b", "c", "a"]);
+  expect(steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.actorPlayerId)).toEqual(["a", "c", "a", "a"]);
 });
 
 test("SWAP en cabeza ignora a los finalistas y a los corredores en la misma casilla", () => {
@@ -93,17 +115,20 @@ test("no hay posiciones negativas ni incrementos de secuencia sin desplazamiento
   expect(resolveMove(race, -4).race.moveSequenceCounter).toBe(0);
 });
 
-test("el turno salta finalistas y tropezados y la carrera termina en el segundo cruce", () => {
+test("tras el primer cruce el tropezado debe levantarse antes del segundo cruce", () => {
   const race = moveRunners(track(), [
     { playerId: "a", toTile: 28 }, { playerId: "b", toTile: 11 }, { playerId: "c", toTile: 29 },
   ]);
   race.runners[1]!.isTripped = true;
   const first = resolveTurn(race, sequence(2));
-  expect(first.skipped).toEqual(["b"]);
-  expect(first.race.activePlayerId).toBe("c");
+  expect(first.skipped).toEqual([]);
+  expect(first.race.activePlayerId).toBe("b");
   expect(first.race.runners[0]).toMatchObject({ finished: true, finishRank: 1 });
   expect(raceIsOver(first.race)).toBe(false);
-  const second = resolveTurn(first.race, sequence(6));
+  const lifted = standUp(first.race, sequence());
+  expect(lifted.skipped).toEqual(["b"]);
+  expect(lifted.race.activePlayerId).toBe("c");
+  const second = resolveTurn(lifted.race, sequence(6));
   expect(raceIsOver(second.race)).toBe(true);
   expect(raceStandings(second.race.runners)).toEqual(["a", "c", "b", "d"]);
   expect(() => resolveTurn(second.race, sequence())).toThrow(/terminado/);

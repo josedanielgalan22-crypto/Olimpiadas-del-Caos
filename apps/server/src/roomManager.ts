@@ -65,7 +65,9 @@ function sendPrompt(room: Room, seat: Seat) {
     });
   } else if (game.phase === "RACE_ACTIVE") {
     const { pendingPrompt, activePlayerId, isExtraTurn } = game.race;
-    if (!pendingPrompt) {
+    if (pending?.type === "STAND_UP_TIMEOUT") {
+      seat.connection.send({ type: "STAND_UP_PROMPT", activePlayerId, isExtraTurn, expiresAt });
+    } else if (!pendingPrompt) {
       seat.connection.send({ type: "TURN_ROLL_PROMPT", activePlayerId, isExtraTurn, expiresAt });
     } else if (pendingPrompt.targetPlayerId === seat.player.playerId) {
       seat.connection.send({ type: "POWER_DECISION_PROMPT", prompt: pendingPrompt });

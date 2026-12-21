@@ -50,7 +50,7 @@ type Stage =
       selection?: AthleteId; confirmedIds: string[]; turnOrder: string[];
     } }
   | { phase: "RACE_ACTIVE"; game: TournamentView & {
-      race: Race & { pendingPrompt: ActivePowerPrompt | null; decidingPlayerId: string | null };
+      race: Race & { pendingPrompt: ActivePowerPrompt | null; decidingPlayerId: string | null; mustStandUp: boolean };
     } }
   | { phase: "RACE_RESULTS"; game: TournamentView & { dice: { groups: string[][] } | null } }
   | { phase: "TOURNAMENT_PODIUM"; game: TournamentView & { podium: string[] } };

@@ -13,13 +13,14 @@ export interface Invocation {
 // Solo datos serializables. La siguiente llamada a un poder queda al frente
 // hasta que recibe su respuesta, sin conservar funciones ni el generador.
 export interface TurnFrame extends TurnContext {
-  stage: "ON_RACE_START" | "ON_TURN_START" | "PRE_ROLL" | "ROLL" | "POST_ROLL" |
+  stage: "ON_RACE_START" | "ON_TURN_START" | "STAND_UP" | "PRE_ROLL" | "ROLL" | "POST_ROLL" |
     "MODIFY_ROLL" | "MOVE" | "ON_SHARE_TILE" | "ON_LAND" | "END";
   calls: Invocation[];
   // Compartido por los desplazamientos anidados y serializable entre decisiones.
   reactionKeys: string[];
   rollRequested: boolean;
   startingGaps: number[];
+  startPosition: number;
   dice: number[];
   stopped: boolean;
   stolen: boolean;

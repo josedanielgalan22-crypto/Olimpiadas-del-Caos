@@ -473,6 +473,53 @@ it("respeta 30 s de decisión y 20 s de tirada además de las animaciones sin si
   expect(b.all("ANIMATION_BATCH").flatMap(e => e.steps).some(s => s.kind === "DICE_ROLLED")).toBe(true);
 });
 
+it.each([true, false])("el Canguro pierde exactamente un turno al levantarse tras reconectar (manual = %s)", manual => {
+  const a = create();
+  const b = join(a);
+  lineup([a, b], ["ath_03", "ath_04"]);
+  a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
+  b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_04" });
+  rolls.push(2, 4, 3, 5);
+  expect(() => a.act({ type: "STAND_UP" })).toThrow(/tropiezo/);
+  a.act({ type: "ROLL_TURN_DICE" });
+  const jump = { type: "SUBMIT_POWER_DECISION", promptId: a.prompt.promptId, decision: true } as const;
+  a.act(jump);
+  expect(a.data.game).toMatchObject({ race: { activePlayerId: b.id, mustStandUp: false,
+    runners: [{ position: 4, isTripped: true }, { position: 0 }] } });
+  tick(b.data.expiresAt! - Date.now() - 20_000);
+  const priorRollPrompts = a.all("TURN_ROLL_PROMPT").length;
+  b.act({ type: "ROLL_TURN_DICE" });
+  const playback = b.all("ANIMATION_BATCH").at(-1)!.steps.reduce((ms, s) => ms + stepDurationMs(s), 0);
+  const expiresAt = Date.now() + playback + 20_000;
+  expect(a.all("TURN_ROLL_PROMPT")).toHaveLength(priorRollPrompts);
+  expect(a.all("STAND_UP_PROMPT").at(-1)).toMatchObject({ activePlayerId: a.id, expiresAt });
+  expect(b.all("STAND_UP_PROMPT").at(-1)).toEqual(a.all("STAND_UP_PROMPT").at(-1));
+  expect(() => b.act({ type: "STAND_UP" })).toThrow(/turno/);
+  expect(() => a.act({ type: "ROLL_TURN_DICE" })).toThrow(/levantarte/);
+  expect(() => a.act(jump)).toThrow(/pendiente/);
+  rooms.disconnect(a);
+  tick(playback + 5000);
+  const back = new Peer();
+  rooms.reconnect(back, b.state.roomCode, a.token);
+  expect(back.all("STAND_UP_PROMPT")).toMatchObject([{ activePlayerId: a.id, expiresAt }]);
+  expect(back.all("TURN_ROLL_PROMPT")).toHaveLength(0);
+  expect(back.all("POWER_DECISION_PROMPT")).toHaveLength(0);
+  tick(expiresAt - Date.now() - 1);
+  expect(back.data.game).toMatchObject({ race: { activePlayerId: a.id, mustStandUp: true } });
+  if (manual) back.act({ type: "STAND_UP" });
+  else tick(1);
+  expect(back.interaction).toBe(manual ? Date.now() : a.interaction);
+  expect(back.data.game).toMatchObject({ race: { activePlayerId: b.id, mustStandUp: false,
+    runners: [{ position: 4, isTripped: false }, { position: 2 }] } });
+  expect(back.all("ANIMATION_BATCH").at(-1)?.steps).toMatchObject([{ kind: "RUNNER_STOOD_UP", actorPlayerId: a.id }]);
+  expect(() => back.act({ type: "STAND_UP" })).toThrow();
+  expect(rolls).toEqual([3, 5]);
+  b.act({ type: "ROLL_TURN_DICE" });
+  back.act({ type: "ROLL_TURN_DICE" });
+  expect(back.prompt).toMatchObject({ hook: "POST_ROLL", targetPlayerId: a.id });
+  expect(rolls).toEqual([]);
+});
+
 it("acepta el poder durante el último segundo real y conserva la gracia tras PING y reconexión", () => {
   const a = create();
   const b = join(a);

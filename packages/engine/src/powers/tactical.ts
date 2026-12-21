@@ -27,11 +27,10 @@ export const tactical = {
       }
     },
     ON_OTHER_MOVE({ owner, target, react, fx, claimReaction }) {
-      if (target && owner.attachedToPlayerId === target.playerId && owner.position !== target.position &&
-          claimReaction(target)) {
-        fx("Sigue al corredor", target);
+      if (target && owner.attachedToPlayerId === target.playerId && owner.position !== target.position) {
+        if (claimReaction(target)) fx("Sigue al corredor", target);
         react(target.position - owner.position);
-        if (target.finished || owner.finished || target.position !== owner.position) owner.attachedToPlayerId = null;
+        if (target.finished || owner.finished) owner.attachedToPlayerId = null;
       }
     },
   },

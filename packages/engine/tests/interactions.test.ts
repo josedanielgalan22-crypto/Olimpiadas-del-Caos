@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import {
   createTournament, pendingAction, playerView, raceIsOver, raceStandings, resolveTurn,
-  startRace, transition, type RaceState, type TournamentState,
+  standUp, startRace, transition, type RaceState, type TournamentState,
 } from "../src/index.js";
 import { atPhase, sequence } from "./helpers.js";
 import { answer, positions, raceOf, roll, timeout } from "./powerHelpers.js";
@@ -9,6 +9,163 @@ import { answer, positions, raceOf, roll, timeout } from "./powerHelpers.js";
 function activeState(race: RaceState): TournamentState {
   return { ...createTournament(race.runners.map(r => r.playerId)), phase: "RACE_ACTIVE", race };
 }
+
+test.each(["ath_16", "ath_31"] as const)("%s no vuelve a aterrizar cuando Slime anula el avance", id => {
+  const result = roll([id, "ath_13", "ath_36"], [1], [6, 6, 6], "board_chaos");
+  expect(positions(result)).toEqual([6, 6, 6]);
+  expect(result.race.runners.every(r => !r.isEliminated && !r.bonusPoints)).toBe(true);
+  expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED").map(s => s.athleteId)).toEqual(["ath_13"]);
+});
+
+test("el uno robado no se convierte en tres por el mínimo del Pato", () => {
+  expect(positions(roll(["ath_06", "ath_26"], [1]))).toEqual([0, 1]);
+});
+
+test("Tortuga recibe el punto al empezar su turno aunque deba levantarse", () => {
+  const race = raceOf(["ath_32", "ath_36"], [1, 5]);
+  race.runners[0]!.isTripped = true;
+  const result = startRace(race, sequence());
+  expect(result.race.turn?.stage).toBe("STAND_UP");
+  expect(result.bonusPoints).toBe(1);
+  expect(result.steps.map(s => s.kind)).toEqual(["POWER_TRIGGERED", "POINTS_AWARDED"]);
+  const lifted = standUp(result.race, sequence());
+  expect(lifted.bonusPoints).toBe(0);
+  expect(lifted.steps.map(s => s.kind)).toEqual(["RUNNER_STOOD_UP"]);
+  expect(lifted.race.runners[0]?.bonusPoints).toBe(1);
+});
+
+test.each(["ath_02", "ath_03", "ath_07", "ath_09", "ath_11", "ath_12", "ath_19", "ath_20", "ath_21", "ath_22"] as const)(
+  "%s pierde el turno sin poder decidir, lanzar ni moverse", id => {
+    const race = raceOf([id, "ath_36"], [3, 10]);
+    race.lastGlobalFinalMove = 5;
+    race.runners[0]!.isTripped = true;
+    if (id === "ath_19") {
+      race.runners[0]!.attachedToPlayerId = "b";
+      race.runners[1]!.position = 3;
+    }
+    const waiting = activeState(startRace(race, sequence()).race);
+    expect(pendingAction(waiting)).toEqual({ type: "STAND_UP_TIMEOUT", playerIds: ["a"], timeoutSeconds: 20 });
+    expect(playerView(waiting, "b")).toMatchObject({ race: { mustStandUp: true, pendingPrompt: null } });
+    expect(() => transition(waiting, { type: "ROLL_TURN_DICE", playerId: "a" }, sequence(6))).toThrow(/levantarte/);
+    expect(() => transition(waiting, { type: "TURN_ROLL_TIMEOUT" }, sequence(6))).toThrow(/levantarte/);
+    expect(() => transition(waiting, { type: "STAND_UP", playerId: "b" }, sequence())).toThrow(/turno/);
+    const restored = JSON.parse(JSON.stringify(waiting));
+    const lifted = transition(restored, { type: "STAND_UP", playerId: "a" }, sequence());
+    expect(lifted.animationSteps).toMatchObject([{ kind: "RUNNER_STOOD_UP", actorPlayerId: "a" }]);
+    expect(lifted.serverEvents).toContainEqual({ type: "TURN_SKIPPED", playerId: "a" });
+    expect(lifted.serverEvents.some(e => e.type === "TURN_ROLLED")).toBe(false);
+    const after = atPhase(lifted.state, "RACE_ACTIVE").race;
+    expect(after).toMatchObject({ activePlayerId: "b", lastGlobalBaseRoll: null, lastGlobalFinalMove: 0 });
+    expect(after.runners[0]).toMatchObject({ position: 3, isTripped: false });
+    expect(() => transition(lifted.state, { type: "STAND_UP", playerId: "b" }, sequence())).toThrow(/tropiezo/);
+  },
+);
+
+test("la Garrapata tropezada no puede pegarse fuera de turno pero sigue a un huésped previo", () => {
+  const free = raceOf(["ath_36", "ath_19"], [0, 3]);
+  free.runners[1]!.isTripped = true;
+  const result = resolveTurn(free, sequence(3));
+  expect(result.pendingPrompt).toBeNull();
+  expect(result.race.runners[1]?.attachedToPlayerId).toBeNull();
+  const attached = raceOf(["ath_36", "ath_19"], [3, 3]);
+  Object.assign(attached.runners[1]!, { isTripped: true, attachedToPlayerId: "a" });
+  const followed = resolveTurn(attached, sequence(4));
+  expect(followed.race.runners[1]).toMatchObject({ isTripped: true, attachedToPlayerId: "a", position: 7 });
+  expect(followed.race.turn?.stage).toBe("STAND_UP");
+  expect(followed.pendingPrompt).toBeNull();
+});
+
+test("el Loro sigue reaccionando tropezado y dos caídas consecutivas requieren acciones separadas", () => {
+  const race = raceOf(["ath_36", "ath_28", "ath_33"]);
+  race.runners[1]!.isTripped = race.runners[2]!.isTripped = true;
+  const first = resolveTurn(race, sequence(6));
+  expect(positions(first)).toEqual([6, 2, 0]);
+  expect(first.race.runners[1]?.isTripped).toBe(true);
+  const next = standUp(first.race, sequence());
+  expect(next.skipped).toEqual(["b"]);
+  expect(next.race.activePlayerId).toBe("c");
+  expect(next.race.turn?.stage).toBe("STAND_UP");
+  const last = standUp(next.race, sequence());
+  expect(last.skipped).toEqual(["c"]);
+  expect(last.race.activePlayerId).toBe("a");
+});
+
+test("Gato conserva su reacción al dos y consume el turno extra en levantarse", () => {
+  const race = raceOf(["ath_36", "ath_33", "ath_25"]);
+  race.runners[2]!.isTripped = true;
+  const extra = resolveTurn(race, sequence(2));
+  expect(extra.race).toMatchObject({ isExtraTurn: true, activePlayerId: "c", turn: { stage: "STAND_UP" } });
+  const after = standUp(extra.race, sequence());
+  expect(after.race).toMatchObject({ isExtraTurn: false, activePlayerId: "b" });
+  expect(after.race.runners[2]?.isTripped).toBe(false);
+});
+
+test("solo al levantarse se cierra el turno sin avance y reacciona el Buitre", () => {
+  const race = raceOf(["ath_36", "ath_27"], [8, 2]);
+  race.runners[0]!.isTripped = true;
+  const waiting = startRace(race, sequence());
+  expect(positions(waiting)).toEqual([8, 2]);
+  const result = standUp(waiting.race, sequence());
+  expect(positions(result)).toEqual([8, 4]);
+  expect(result.steps.map(s => s.kind)).toEqual(["RUNNER_STOOD_UP", "POWER_TRIGGERED", "RUNNER_MOVED"]);
+  expect(result.race.lastGlobalFinalMove).toBe(0);
+});
+
+test("Buitre y Mimo usan el avance neto tras BACK, no la tirada inicial", () => {
+  const result = roll(["ath_36", "ath_21", "ath_27"], [3], [6, 0, 0], "board_chaos");
+  expect(positions(result)).toEqual([7, 0, 2]);
+  expect(result.race.lastGlobalFinalMove).toBe(1);
+  expect(positions(answer(result, "COPY"))[1]).toBe(1);
+});
+
+test.each([
+  ["ath_25", 2], ["ath_26", 1], ["ath_28", 6], ["ath_30", 5],
+] as const)("%s escucha solo el dado base ajeno correcto y emite una activación", (id, value) => {
+  for (let die = 1; die <= 6; die++) {
+    const race = raceOf(["ath_36", id, "ath_33"]);
+    race.lastGlobalBaseRoll = 5;
+    const result = transition(activeState(race), { type: "TURN_ROLL_TIMEOUT" }, sequence(die));
+    const batch = result.serverEvents.find(e => e.type === "ANIMATION_BATCH")!;
+    const triggered = die === value;
+    expect(batch.steps.filter(s => s.kind === "POWER_TRIGGERED" && s.athleteId === id))
+      .toHaveLength(triggered ? 1 : 0);
+    const after = atPhase(result.state, "RACE_ACTIVE").race;
+    expect(after.isExtraTurn).toBe(id === "ath_25" && triggered);
+    const amount = { ath_25: 0, ath_26: 1, ath_28: 2, ath_30: 3 }[id];
+    expect(after.runners[1]?.position).toBe(triggered ? amount : 0);
+    expect(after.runners[0]?.position).toBe(id === "ath_26" && triggered ? 0 : die);
+  }
+});
+
+test("Loro reacciona al máximo de Mapache y no vuelve a reaccionar al segundo seis de Liebre", () => {
+  for (const result of [roll(["ath_10", "ath_28"], [2, 6]), roll(["ath_05", "ath_28"], [6, 6])]) {
+    expect(positions(result)[1]).toBe(2);
+    expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED" && s.athleteId === "ath_28")).toHaveLength(1);
+  }
+});
+
+test.each([[18, 19, 21], [12, 13, 11]])("desde %i el lote resuelve desplazamiento y trampa en orden", (start, via, to) => {
+  const race = raceOf(["ath_36", "ath_33"], [start, 0], "board_chaos");
+  const result = transition(activeState(race), { type: "TURN_ROLL_TIMEOUT" }, sequence(1));
+  expect(result.animationSteps.map(s => s.kind)).toEqual([
+    "DICE_ROLLED", "RUNNER_MOVED", "TILE_TRIGGERED", "RUNNER_MOVED", "TILE_TRIGGERED", "RUNNER_TRIPPED",
+  ]);
+  expect(result.animationSteps.filter(s => s.kind === "TILE_TRIGGERED").map(s => s.fromTile)).toEqual([via, to]);
+  expect(atPhase(result.state, "RACE_ACTIVE").race.runners[0]).toMatchObject({ isTripped: true, position: to });
+});
+
+test("Loro activa SWAP, luego la bomba y el desplazado no deshace el intercambio", () => {
+  const result = roll(["ath_36", "ath_28", "ath_33"], [6], [0, 18, 23], "board_chaos");
+  expect(positions(result)).toEqual([6, 0, 20]);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED").map(s => s.fromTile)).toEqual([20, 23, 6]);
+  expect(result.steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.toTile)).toEqual([20, 20, 23, 0, 6]);
+});
+
+test("Toro empuja a la bomba y la inmunidad de Hormiga funciona también con empujes", () => {
+  const result = roll(["ath_16", "ath_36", "ath_24"], [1], [25, 26, 26], "board_chaos");
+  expect(positions(result)).toEqual([26, 0, 23]);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toMatchObject([{ actorPlayerId: "b", fromTile: 23 }]);
+});
 
 test("el orden es sustitución, multiplicación, penalización y mínimo, con suelo global de cero", () => {
   expect(positions(roll(["ath_04", "ath_13"], [1]))[0]).toBe(5);
@@ -68,22 +225,23 @@ test("si Garrapata está en la misma casilla muere también y el superviviente o
   expect(raceStandings(result.race.runners)).toEqual(["d", "a", "c", "b"]);
 });
 
-test("Urraca arrastra a Garrapata y Buitre avanza, sin activar BONUS_PT ni RESET_START", () => {
+test("Urraca y Garrapata cobran BONUS_PT por separado y Buitre activa RESET_START", () => {
   const race = raceOf(["ath_36", "ath_26", "ath_27", "ath_19"], [0, 5, 21, 5], "board_chaos");
   race.runners[3]!.attachedToPlayerId = "b";
   const result = resolveTurn(race, sequence(1));
-  expect(positions(result)).toEqual([0, 6, 23, 6]);
-  expect(result.race.runners.slice(1).map(r => r.lastPositionSeq)).toEqual([1, 3, 2]);
+  expect(positions(result)).toEqual([0, 6, 0, 6]);
+  expect(result.race.runners.slice(1).map(r => r.lastPositionSeq)).toEqual([1, 4, 2]);
   expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED").map(s => s.athleteId))
     .toEqual(["ath_26", "ath_19", "ath_27"]);
-  expect(result.steps.some(s => s.kind === "TILE_TRIGGERED" || s.kind === "POINTS_AWARDED")).toBe(false);
+  expect(result.race.runners.map(r => r.bonusPoints)).toEqual([0, 1, 0, 1]);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED").map(s => s.fromTile)).toEqual([6, 6, 23]);
 });
 
-test("al salir un 1 el Buitre adelanta al Erizo y tropieza sin activar el WARP de la 12", () => {
+test("al salir un 1 el Buitre adelanta al Erizo y tropieza antes de activar WARP", () => {
   const result = roll(["ath_36", "ath_14", "ath_27"], [1], [0, 11, 10], "board_chaos");
-  expect(result.race.runners[2]).toMatchObject({ position: 12, isTripped: true });
+  expect(result.race.runners[2]).toMatchObject({ position: 18, isTripped: true });
   expect(result.race.lastGlobalFinalMove).toBe(1);
-  expect(result.steps.map(s => s.kind)).not.toContain("TILE_TRIGGERED");
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toMatchObject([{ fromTile: 12 }]);
   expect(result.steps.filter(s => s.kind === "RUNNER_TRIPPED")).toMatchObject([{ actorPlayerId: "c" }]);
 });
 
@@ -159,11 +317,11 @@ test("un contacto reactivo no abre un segundo prompt ni repite la cadena al rean
   expect(resumed.race.turn?.reactionKeys).toEqual([]);
 });
 
-test("la caída en TRIP mueve a Hiena una sola vez sin encadenar la casilla de llegada", () => {
+test("la caída en TRIP activa a Hiena una vez y su llegada activa WARP", () => {
   const result = roll(["ath_36", "ath_33", "ath_29"], [1], [10, 0, 10], "board_chaos");
-  expect(positions(result)).toEqual([11, 0, 12]);
-  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(1);
-  expect(result.steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.actorPlayerId)).toEqual(["a", "c"]);
+  expect(positions(result)).toEqual([11, 0, 18]);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED").map(s => s.fromTile)).toEqual([11, 12]);
+  expect(result.steps.filter(s => s.kind === "RUNNER_MOVED").map(s => s.actorPlayerId)).toEqual(["a", "c", "c"]);
 });
 
 test("con seis corredores el octavo efecto se resuelve, se corta el noveno y continúan las otras ramas", () => {
@@ -218,7 +376,7 @@ test("los turnos extra pendientes conservan el orden y se descartan al eliminar 
   expect(result.race.runners[1]?.isEliminated).toBe(true);
 });
 
-test.each([9, 11, 17, 21, 23, 27])("Hormiga ignora la casilla negativa %i", index => {
+test.each([9, 11, 13, 17, 21, 23])("Hormiga ignora la casilla negativa %i", index => {
   const result = roll(["ath_24", "ath_36"], [1], [index - 1, 0], "board_chaos");
   expect(result.race.runners[0]).toMatchObject({ position: index, isTripped: false });
   expect(result.steps.map(s => s.kind)).not.toContain("TILE_TRIGGERED");
@@ -237,14 +395,14 @@ test("Hormiga ignora Mofeta, Erizo y Medusa y evita que Hiena reaccione", () => 
   }
 });
 
-test("Garrapata sigue el desplazamiento del huésped incluido WARP y no vuelve a activar la casilla", () => {
+test("Garrapata y huésped activan WARP una vez cada uno y siguen unidos", () => {
   const race = raceOf(["ath_33", "ath_19", "ath_36"], [10, 10, 0], "board_chaos");
   race.runners[1]!.attachedToPlayerId = "a";
   const result = resolveTurn(race, sequence(2));
   expect(positions(result)).toEqual([18, 18, 0]);
   expect(result.race.moveSequenceCounter).toBe(4);
   expect(result.steps.filter(s => s.kind === "POWER_TRIGGERED" && s.actorPlayerId === "b")).toHaveLength(1);
-  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(1);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(2);
   expect(result.pendingPrompt?.hook).toBe("ON_TURN_START");
   const stay = timeout(result);
   expect(stay.skipped).toEqual(["b"]);
@@ -370,9 +528,9 @@ test("la presentación simultánea de atletas abre ON_RACE_START y vuelve a PRE_
 
 test("si se interrumpe el avance no se ejecutan adelantamientos posteriores ni se vuelve a activar la caída", () => {
   const result = roll(["ath_17", "ath_14", "ath_36", "ath_29"], [6], [7, 10, 12, 0], "board_chaos");
-  expect(positions(result)).toEqual([11, 9, 12, 2]);
+  expect(positions(result)).toEqual([11, 7, 12, 2]);
   expect(result.steps.filter(s => s.kind === "RUNNER_TRIPPED")).toHaveLength(1);
-  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED")).toHaveLength(1);
+  expect(result.steps.filter(s => s.kind === "TILE_TRIGGERED").map(s => s.fromTile)).toEqual([9, 11]);
 });
 
 test("Garrapata sigue al Loro en un cruce reactivo y termina la carrera al conseguir la segunda plaza", () => {

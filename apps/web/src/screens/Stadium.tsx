@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ChevronDown, Dices, Radio, ScrollText, Zap } from "lucide-react";
+import { ChevronDown, Dices, PersonStanding, Radio, ScrollText, Zap } from "lucide-react";
 import { boards, tournamentConfig, uiTheme, type AnimationStep } from "@olimpiadas/shared";
 import { BoardTrackS, playerColor } from "../components/BoardTrackS.js";
 import { DiceRoller } from "../components/DiceRoller.js";
@@ -24,28 +24,32 @@ function Feed({ steps }: { steps: AnimationStep[] }) {
 }
 
 function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
-  const { activePlayerId, decidingPlayerId, isExtraTurn, pendingPrompt } = room.game.race;
+  const { activePlayerId, decidingPlayerId, isExtraTurn, pendingPrompt, mustStandUp } = room.game.race;
   const ready = useReady();
   const left = useTimeLeft(room.deadline);
   const turn = decidingPlayerId ?? activePlayerId;
   const mine = turn === room.self.playerId;
   const name = room.players.find(p => p.playerId === turn)?.name;
-  const canRoll = mine && !decidingPlayerId;
-  const message = decidingPlayerId ? mine ? "Decide tu poder" : name + " está decidiendo" :
+  const canAct = mine && !decidingPlayerId;
+  const message = mustStandUp ? mine ? "Has tropezado" : name + " debe levantarse" :
+    decidingPlayerId ? mine ? "Decide tu poder" : name + " está decidiendo" :
     mine ? "Tu turno" : "Turno de " + name;
   return <div className="turn-bar">
     <div className="turn-status">
       <strong>{isExtraTurn && <Zap fill="currentColor" aria-label="Turno extra"/>}{message}</strong>
+      {mustStandUp && mine && <p>Levantarte consume este turno.</p>}
       <Timer deadline={room.deadline} total={decidingPlayerId ? uiTheme.sessionTimeoutsSeconds.powerDecision :
         uiTheme.sessionTimeoutsSeconds.diceRoll}/>
     </div>
-    <div className="last-roll">
+    {!mustStandUp && <div className="last-roll">
       {room.lastTurnRoll ? <><Dices/>{room.lastTurnRoll.baseRoll}{room.lastTurnRoll.autoRolled && <small>Auto</small>}</> :
           <Dices/>}
-    </div>
-    {canRoll ? <button className="button gold" disabled={!ready || left <= 0}
-      onClick={() => send({ type: "ROLL_TURN_DICE" })}><Dices/>Tirar dado</button> :
-      <span className="turn-wait">{decidingPlayerId ? "Poder activo" : "Esperando tirada"}</span>}
+    </div>}
+    {canAct ? <button className="button gold" disabled={!ready || left <= 0}
+      onClick={() => send({ type: mustStandUp ? "STAND_UP" : "ROLL_TURN_DICE" })}>
+      {mustStandUp ? <><PersonStanding/>Levantarse</> : <><Dices/>Tirar dado</>}
+    </button> :
+      <span className="turn-wait">{mustStandUp ? "💫 Tropiezo" : decidingPlayerId ? "Poder activo" : "Esperando tirada"}</span>}
     {pendingPrompt && <PowerPromptModal key={pendingPrompt.promptId} room={room} prompt={pendingPrompt}/>}
   </div>;
 }

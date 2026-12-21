@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { athletes, uiTheme } from "@olimpiadas/shared";
-import { powerRegistry, resolveTurn, startRace, type TurnResult } from "../src/index.js";
+import { powerRegistry, resolveTurn, standUp, startRace, type TurnResult } from "../src/index.js";
 import { sequence } from "./helpers.js";
 import { answer, positions, raceOf, roll } from "./powerHelpers.js";
 
@@ -10,8 +10,10 @@ function effectTest(effectId: string, exercise: () => TurnResult) {
   test(effectId, () => {
     const result = exercise();
     const athlete = athletes.find(a => a.effectId === effectId)!;
+    const owner = result.race.runners.find(r => r.athleteId === athlete.id)!;
     expect(result.steps).toContainEqual(expect.objectContaining({
       kind: "POWER_TRIGGERED", athleteId: athlete.id, fxId: uiTheme.athleteVisuals[athlete.id].primaryFx,
+      actorPlayerId: owner.playerId, toastText: expect.stringMatching(/\S/), feedText: expect.stringContaining(athlete.name),
     }));
   });
 }
@@ -164,8 +166,11 @@ effectTest("SABOTAGE_PINCH_ON_PASS", () => {
 
 effectTest("SABOTAGE_TRIP_LEADER_ON_LOW", () => {
   const result = roll(["ath_18", "ath_33", "ath_36"], [2], [0, 8, 4]);
-  expect(result.skipped).toEqual(["b"]);
-  expect(result.race.activePlayerId).toBe("c");
+  expect(result.race.activePlayerId).toBe("b");
+  expect(result.race.runners[1]?.isTripped).toBe(true);
+  const lifted = standUp(result.race, sequence());
+  expect(lifted.skipped).toEqual(["b"]);
+  expect(lifted.race.activePlayerId).toBe("c");
   return result;
 });
 

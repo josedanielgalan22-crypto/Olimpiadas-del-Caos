@@ -6,7 +6,7 @@ import { pendingRollers, removeFromOrder, rollOrder, startDiceOrder, type DiceOr
 import { activePicker, createDraft, pickAthlete, removeFromDraft, type DraftState } from "./draft.js";
 import { choose, type RngProvider } from "./rng.js";
 import {
-  resolveTurn, resumePower, startRace, withdrawRunner, type PowerDecision, type TurnResult, type TurnStep,
+  resolveTurn, resumePower, standUp, startRace, withdrawRunner, type PowerDecision, type TurnResult, type TurnStep,
 } from "./turnPipeline.js";
 
 export interface TournamentPlayer {
@@ -54,10 +54,10 @@ export type TournamentState = TournamentData & Stage;
 export type TournamentAction =
   | { type: "REMOVE_PLAYER"; playerId: string; hostId: string }
   | PowerDecision
-  | { type: "START_MATCH" | "ROLL_ORDER_DICE" | "SKIP_DRAFT_REVEAL" | "ROLL_TURN_DICE"; playerId: string }
+  | { type: "START_MATCH" | "ROLL_ORDER_DICE" | "SKIP_DRAFT_REVEAL" | "ROLL_TURN_DICE" | "STAND_UP"; playerId: string }
   | { type: "CONFIRM_DRAFT_PICK" | "SELECT_RACE_ATHLETE"; playerId: string; athleteId: AthleteId }
   | { type: "ORDER_ROLL_TIMEOUT" | "NEXT_REVEAL_CARD" | "DRAFT_PICK_TIMEOUT" | "LINEUP_TIMEOUT"
-      | "TURN_ROLL_TIMEOUT" | "ADVANCE_RESULTS" };
+      | "TURN_ROLL_TIMEOUT" | "STAND_UP_TIMEOUT" | "ADVANCE_RESULTS" };
 
 export type EngineEvent = ServerEvent
   | { type: "AUTO_PICK_TIMEOUT"; playerId: string; athleteId: AthleteId }
@@ -93,6 +93,7 @@ export function playerView(state: TournamentState, playerId: string) {
       ...race, runners: runners.map(({ powerMemory, ...runner }) => runner),
       pendingPrompt: pendingPrompt?.targetPlayerId === playerId ? pendingPrompt : null,
       decidingPlayerId: pendingPrompt?.targetPlayerId ?? null,
+      mustStandUp: turn?.stage === "STAND_UP",
     } };
   }
   if (state.phase === "RACE_LINEUP_SELECT") {
@@ -132,7 +133,10 @@ export function pendingAction(state: TournamentState) {
       type: "POWER_DECISION_TIMEOUT", promptId: prompt.promptId,
       playerIds: [prompt.targetPlayerId], timeoutSeconds: timeouts.powerDecision,
     } as const;
-    return { type: "TURN_ROLL_TIMEOUT", playerIds: [state.race.activePlayerId], timeoutSeconds: timeouts.diceRoll } as const;
+    return {
+      type: state.race.turn?.stage === "STAND_UP" ? "STAND_UP_TIMEOUT" : "TURN_ROLL_TIMEOUT",
+      playerIds: [state.race.activePlayerId], timeoutSeconds: timeouts.diceRoll,
+    } as const;
   }
   return null;
 }
@@ -352,12 +356,17 @@ export function transition(state: TournamentState, action: TournamentAction, rng
       if (state.phase !== "RACE_ACTIVE") break;
       return applyTurn(state.race, resumePower(state.race, action, rng, nowMs));
 
+    case "STAND_UP":
+    case "STAND_UP_TIMEOUT":
     case "ROLL_TURN_DICE":
     case "TURN_ROLL_TIMEOUT": {
       if (state.phase !== "RACE_ACTIVE") break;
       const playerId = state.race.activePlayerId;
-      if (action.type === "ROLL_TURN_DICE" && action.playerId !== playerId) {
+      if ("playerId" in action && action.playerId !== playerId) {
         throw new Error("No es el turno de este jugador");
+      }
+      if (action.type === "STAND_UP" || action.type === "STAND_UP_TIMEOUT") {
+        return applyTurn(state.race, standUp(state.race, rng, nowMs, action.type));
       }
       return applyTurn(state.race, resolveTurn(state.race, rng, nowMs));
     }
