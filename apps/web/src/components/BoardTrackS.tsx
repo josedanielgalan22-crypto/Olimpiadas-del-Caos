@@ -3,6 +3,7 @@ import { ArrowLeftRight, Skull, X } from "lucide-react";
 import { boards, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
 import { playerLabel, type Race } from "../store/room.js";
 import type { Playback } from "../services/animationQueue.js";
+import { scrollForGame } from "../services/activity.js";
 import { Artwork, athleteById } from "./AthleteCard.js";
 import { asPercent, places, tilePoint, viewBox } from "./trackLayout.js";
 import { FxLayer } from "./FxLayer.js";
@@ -31,7 +32,7 @@ export function BoardTrackS({ race, players, playback }: {
     const el = viewport.current;
     if (el && focus !== undefined && el.scrollWidth > el.clientWidth) {
       const center = tilePoint(focus).x / 1100 * el.scrollWidth;
-      el.scrollTo({ left: center - el.clientWidth / 2, behavior: "smooth" });
+      scrollForGame(el, { left: center - el.clientWidth / 2, behavior: "smooth" });
     }
   }, [focus]);
   useEffect(() => { show(null); }, [race.activePlayerId]);

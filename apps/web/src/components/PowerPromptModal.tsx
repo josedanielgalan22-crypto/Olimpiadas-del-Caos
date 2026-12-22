@@ -21,7 +21,6 @@ export function PowerPromptModal({ room, prompt }: {
   const athlete = athleteById(prompt.athleteId);
   function toggle() {
     setMinimized(value => !value);
-    send({ type: "PING_ALIVE" });
   }
   if (minimized) return <aside className="power-dock" aria-label="Decisión pendiente">
     <div><strong>{uiTheme.athleteVisuals[athlete.id].emoji} {athlete.name}</strong>

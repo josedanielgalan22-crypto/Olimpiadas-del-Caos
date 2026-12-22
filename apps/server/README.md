@@ -38,8 +38,13 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
   ni usar poderes activos. Los poderes pasivos siguen funcionando. Si pasan 20 segundos
   tras las animaciones, el servidor lo levanta sin reiniciar su reloj AFK. En ambos
   casos se publica `RUNNER_STOOD_UP` en la cola y termina el turno.
-- Envía `PING_ALIVE` al confirmar presencia manualmente. El transporte ya gestiona sus
-  propios latidos. `LEAVE_MATCH` libera el asiento y revoca el token. En el podio,
+- El cliente envía `{ type: "PLAYER_ACTIVITY" }` por `command` sin callback, como máximo
+  una vez cada 5 segundos si hubo gestos en la pestaña visible o al volver a ella.
+  El servidor identifica al jugador por su socket y usa su propio reloj. Solo responde
+  con `AFK_CLEARED` al jugador que tenía un aviso. El siguiente `ROOM_STATE_SYNC` ordinario
+  ya incluye la nueva marca `lastInteractionAt`.
+- `PING_ALIVE` permite confirmar la presencia manualmente y recibe una vista privada.
+  `LEAVE_MATCH` libera el asiento y revoca el token. En el podio,
   `REQUEST_REMATCH` del anfitrión devuelve la sala al lobby con las puntuaciones a cero.
 
 ## Plazos
@@ -58,6 +63,9 @@ para pasar a la siguiente carta y reiniciar su plazo. En la última carta se emi
 `REVEAL_SKIPPED` y se abre la selección. Los resultados disponen de 5 segundos después
 de la animación de llegada o de resolver el desempate del podio.
 
+Los gestos y los comandos manuales válidos reinician el reloj AFK sin prolongar el turno.
+Las acciones automáticas, el seguimiento de la ficha y los latidos de Socket.io no cuentan.
+El servidor avisa tras 45 segundos de inactividad acumulada y expulsa a los 60.
 El reloj AFK se pausa en lobby, presentaciones, resultados y podio. Durante el torneo, el
 asiento desconectado se conserva hasta el límite AFK. Fuera de una partida en curso se reserva
 durante 60 segundos tras la desconexión y después se libera sin sanción ni aviso AFK.

@@ -30,6 +30,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     decision: z.union([z.string().max(64), z.number().int(), z.boolean()]),
   }),
   z.strictObject({ type: z.literal("PING_ALIVE") }),
+  z.strictObject({ type: z.literal("PLAYER_ACTIVITY") }),
   z.strictObject({ type: z.literal("LEAVE_MATCH") }),
   z.strictObject({ type: z.literal("REQUEST_REMATCH") }),
 ]) satisfies z.ZodType<ClientCommand>;

@@ -10,6 +10,7 @@ import { Aborted, Lineup } from "./screens/Race.js";
 import { Stadium } from "./screens/Stadium.js";
 import { RaceIntro } from "./screens/RaceIntro.js";
 import { unlockSounds } from "./services/audio.js";
+import { scrollForGame } from "./services/activity.js";
 import { TournamentPodium } from "./screens/Results.js";
 import { send, useGame, useReady } from "./store/gameStore.js";
 import { unlockAudio } from "./services/tts.js";
@@ -113,7 +114,7 @@ export function App() {
   const room = useGame(s => s.room);
   const warning = useGame(s => s.warning);
   const phase = room?.phase;
-  useEffect(() => { window.scrollTo(0, 0); }, [phase]);
+  useEffect(() => { scrollForGame(window, { top: 0, left: 0 }); }, [phase]);
   const unlock = phase === "LOBBY" ? unlockAudio : unlockSounds;
   return <div className={room ? "app playing" : "app"} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
     <div className="scene" aria-hidden/>

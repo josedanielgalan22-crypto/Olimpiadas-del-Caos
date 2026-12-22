@@ -317,6 +317,91 @@ it("auto-tira solo los dados pendientes a 20 s y conserva el plazo común y last
   expect(b.data.game).not.toHaveProperty("ownRoll");
 });
 
+it("retira la alerta solo para el asiento que vuelve y vuelve a contar 45 s desde su último gesto", () => {
+  const { a, b } = start();
+  tick(30_000);
+  b.act({ type: "PLAYER_ACTIVITY" });
+  tick(15_000);
+  expect(a.all("AFK_WARNING")).toHaveLength(1);
+  const sent = a.events.length, other = b.events.length;
+  a.act({ type: "PLAYER_ACTIVITY" });
+  tick(5000);
+  a.act({ type: "PLAYER_ACTIVITY" });
+  expect(a.events.slice(sent)).toEqual([{ type: "AFK_CLEARED" }]);
+  expect(b.events).toHaveLength(other);
+  const last = Date.now();
+  tick(10_000);
+  expect(a.interaction).toBe(last);
+  expect(a.data).toMatchObject({ afkSecondsRemaining: null });
+  b.act({ type: "PLAYER_ACTIVITY" });
+  tick(34_999);
+  expect(a.all("PLAYER_KICKED_AFK")).toHaveLength(0);
+  expect(a.all("AFK_WARNING")).toHaveLength(1);
+  tick(1);
+  expect(a.all("AFK_WARNING")).toHaveLength(2);
+});
+
+it("los gestos durante una espera mantienen la presencia sin renovar el plazo del poder ni el del dado", () => {
+  const a = create(), b = join(a);
+  lineup([a, b]);
+  a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_02" });
+  b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
+  const introEnd = Date.now() + 7000;
+  tick(4000);
+  b.act({ type: "PLAYER_ACTIVITY" });
+  tick(3000);
+  expect(a.state.phase).toBe("RACE_ACTIVE");
+  expect(b.interaction).toBe(introEnd - 3000);
+  expect(a.prompt.expiresAt).toBe(introEnd + 30_000);
+  const events = a.events.length;
+  for (let i = 0; i < 5; i++) {
+    tick(5000);
+    for (const peer of [a, b]) peer.act({ type: "PLAYER_ACTIVITY" });
+  }
+  tick(4999);
+  expect(a.events).toHaveLength(events);
+  tick(1);
+  expect(a.data.game).toMatchObject({ race: { activePlayerId: b.id, runners: [{ position: 5 }, { position: 0 }] } });
+  expect(a.interaction).toBe(introEnd + 25_000);
+  const rollEnd = b.data.expiresAt!;
+  for (let i = 0; i < 4; i++) {
+    tick(5000);
+    for (const peer of [a, b]) peer.act({ type: "PLAYER_ACTIVITY" });
+  }
+  const last = Date.now();
+  tick(rollEnd - last - 1);
+  expect(b.all("POWER_DECISION_PROMPT")).toHaveLength(0);
+  tick(1);
+  expect(b.data).toMatchObject({ lastTurnRoll: { playerId: b.id, autoRolled: true } });
+  expect(b.interaction).toBe(last);
+  for (const peer of [a, b]) expect(peer.all("AFK_WARNING")).toHaveLength(0);
+});
+
+it("cuenta comandos manuales del lobby y del reveal, sin reiniciar el plazo de selección por un gesto", () => {
+  const a = create(), b = join(a);
+  tick(1200);
+  b.act({ type: "UPDATE_TEAM_NAME", teamName: "Sol" });
+  expect(b.interaction).toBe(Date.now());
+  tick(1000);
+  a.act({ type: "UPDATE_COSMETICS", avatarId: "av_fire", colorId: "col_green" });
+  expect(a.interaction).toBe(Date.now());
+  tick(1000);
+  a.act({ type: "START_MATCH" });
+  expect(a.interaction).toBe(Date.now());
+  rollOrder([a, b]);
+  tick(3000);
+  advanceByHost(a);
+  const start = Date.now();
+  expect(a.interaction).toBe(start);
+  tick(24_999);
+  a.act({ type: "PLAYER_ACTIVITY" });
+  b.act({ type: "PLAYER_ACTIVITY" });
+  tick(1);
+  expect(a.all("DRAFT_PICK_CONFIRMED")).toMatchObject([{ playerId: a.id, autoPicked: true }]);
+  expect(a.interaction).toBe(start + 24_999);
+  expect(b.draftTurn.activePickerId).toBe(b.id);
+});
+
 it("avisa en privado a 45 s, expulsa al host a 60 s incluso tras reconectar y cancela sin victoria", () => {
   const { a, b } = start();
   const { roomCode } = a.state;

@@ -89,7 +89,8 @@ export type ClientCommand =
   | { type: "ROLL_TURN_DICE" } // Pulsación manual en turno de carrera (límite 20s)
   | { type: "STAND_UP" } // Consume el turno de recuperación sin tirar el dado.
   | { type: "SUBMIT_POWER_DECISION"; promptId: string; decision: unknown } // Poder activo (límite 30s)
-  | { type: "PING_ALIVE" } // Reinicia alerta de AFK (45s)
+  | { type: "PLAYER_ACTIVITY" } // Gesto local, sin identificador ni hora del cliente
+  | { type: "PING_ALIVE" } // Confirmación manual de presencia
   | { type: "LEAVE_MATCH" } // Abandono voluntario sin penalización
   | { type: "REQUEST_REMATCH" }; // Solo host en TOURNAMENT_PODIUM
 
@@ -111,6 +112,7 @@ export type ServerEvent =
   | { type: "POWER_DECISION_PROMPT"; prompt: ActivePowerPrompt }
   | { type: "ANIMATION_BATCH"; steps: AnimationStep[] } // Se reproduce en cola estricta (AnimationQueue)
   | { type: "AFK_WARNING"; secondsRemaining: number } // Enviado solo al jugador afectado a los 45s
+  | { type: "AFK_CLEARED" } // Privado, solo al retirar un aviso tras un gesto
   | { type: "PLAYER_KICKED_AFK"; playerId: string; playerName: string }
   | { type: "PLAYER_LEFT"; playerId: string; playerName: string }
   | { type: "HOST_CHANGED"; newHostPlayerId: string }

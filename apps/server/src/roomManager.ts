@@ -90,9 +90,9 @@ function visibleGame(game: TournamentState | null, id: string) {
   return view;
 }
 
-function sync(room: Room, initial?: Seat) {
+function sync(room: Room, initial?: Seat, recipients: Iterable<Seat> = room.seats.values()) {
   const players = Array.from(room.seats.values(), seat => seat.player);
-  for (const seat of room.seats.values()) {
+  for (const seat of recipients) {
     if (!seat.connection) continue;
     const selfId = seat.player.playerId;
     seat.connection.send({
@@ -186,10 +186,13 @@ export class RoomManager {
     if (seat.connection !== connection) throw new CommandError("NO_SESSION", "La sesión ha terminado");
     const { playerId, isHost } = seat.player;
     if (cmd.type === "LEAVE_MATCH") return this.leave(room, seat, false, now);
-    if (cmd.type === "PING_ALIVE") {
-      this.interact(room, seat, now);
+    if (cmd.type === "PLAYER_ACTIVITY" || cmd.type === "PING_ALIVE") {
+      // Solo reiniciar presencia. El vencimiento de la acción se conserva, incluso en el último ms.
+      const wasWarned = this.interact(room, seat, now);
       room.timers.schedule(now);
-      return sync(room);
+      if (cmd.type === "PING_ALIVE") return sync(room, undefined, [seat]);
+      if (wasWarned) connection.send({ type: "AFK_CLEARED" });
+      return;
     }
     if (expired) throw new CommandError("ACTION_EXPIRED", "La acción ha caducado");
     if ((cmd.type === "START_MATCH" || cmd.type === "SKIP_DRAFT_REVEAL" || cmd.type === "REQUEST_REMATCH") && !isHost) {
@@ -202,12 +205,14 @@ export class RoomManager {
         const teamName = teamNameSchema.parse(cmd.teamName);
         if (teamName) seat.player.teamName = teamName;
         else delete seat.player.teamName;
+        this.interact(room, seat, now);
         return sync(room);
       }
       case "UPDATE_COSMETICS":
         if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo puedes cambiar en el lobby");
         seat.player.avatarId = cmd.avatarId;
         seat.player.colorId = cmd.colorId;
+        this.interact(room, seat, now);
         return sync(room);
       case "START_MATCH": {
         if (before || room.aborted) throw new CommandError("INVALID_PHASE", "La partida ya ha comenzado");
@@ -215,6 +220,7 @@ export class RoomManager {
           throw new CommandError("NOT_ENOUGH_PLAYERS", "Se necesitan al menos dos jugadores conectados");
         }
         const lobby = createTournament([...room.seats.keys()], playerId);
+        this.interact(room, seat, now);
         return this.commit(room, transition(lobby, { type: cmd.type, playerId }, this.rng, now), null, now);
       }
       case "REQUEST_REMATCH":
@@ -223,6 +229,7 @@ export class RoomManager {
         room.stats = {};
         room.lastTurnRoll = null;
         room.timers.transition(before, null, null, now);
+        this.interact(room, seat, now);
         for (const { player } of room.seats.values()) {
           player.totalPoints = 0;
           room.timers.reset(player.playerId, now);
@@ -243,7 +250,7 @@ export class RoomManager {
             type: "ORDER_ROLL_PRIVATE", roundNumber: before.dice.rollRounds.length + 1, value,
           });
         }
-        if (cmd.type !== "SKIP_DRAFT_REVEAL") this.interact(room, seat, now);
+        this.interact(room, seat, now);
         this.commit(room, result, action, now);
       }
     }
@@ -251,7 +258,7 @@ export class RoomManager {
 
   private interact(room: Room, seat: Seat, now: number) {
     seat.player.lastInteractionAt = now;
-    room.timers.reset(seat.player.playerId, now);
+    return room.timers.reset(seat.player.playerId, now);
   }
 
   private commit(room: Room, result: Transition, action: TournamentAction | null, now: number) {

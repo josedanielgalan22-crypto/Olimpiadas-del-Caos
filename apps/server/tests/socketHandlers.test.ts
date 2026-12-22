@@ -75,6 +75,25 @@ it("sirve Express y rechaza comandos internos, cosméticos inválidos e identida
   expect(a.sync().phase).toBe("MATCH_ABORTED");
 });
 
+it("vincula la actividad al asiento del socket y no retransmite la sala por cada gesto", async () => {
+  const a = open(), b = open();
+  const activity = { type: "PLAYER_ACTIVITY" };
+  expect(await a.send(activity)).toMatchObject({ code: "NO_SESSION" });
+  await a.send(create);
+  const { roomCode } = a.sync();
+  await b.send({ ...create, type: "JOIN_ROOM", roomCode, playerName: "Bea" });
+  for (const extra of [{ playerId: b.sync().players[1]!.playerId }, { lastInteractionAt: Date.now() }, { roomCode }]) {
+    expect(await a.send({ ...activity, ...extra })).toMatchObject({ code: "INVALID_COMMAND" });
+  }
+  const counts = [a.events.length, b.events.length];
+  // El cliente real envía sin callback. El segundo comando hace de barrera para la prueba.
+  a.socket.emit("command", activity);
+  expect(await a.send(activity)).toEqual({ ok: true });
+  expect([a.events.length, b.events.length]).toEqual(counts);
+  await a.send({ type: "LEAVE_MATCH" });
+  expect(await a.send(activity)).toMatchObject({ code: "NO_SESSION" });
+});
+
 it("entrega el token en privado y restaura la misma identidad mediante auth sin duplicar conexiones", async () => {
   const a = open();
   await a.send(create);

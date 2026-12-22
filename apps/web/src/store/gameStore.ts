@@ -4,12 +4,15 @@ import { create } from "zustand";
 import { AnimationQueue, idlePlayback, type Playback } from "../services/animationQueue.js";
 import { announceAthlete, cancelSpeech, unlockAudio } from "../services/tts.js";
 import { playIntro, playPower, silenceSounds } from "../services/audio.js";
+import { observeActivity } from "../services/activity.js";
 import { isPassive, playerLabel, readRoom, type EventOf, type Room } from "./room.js";
 import { readSession, saveSession } from "./session.js";
 
 type Receipt = { ok: true } | { ok: false; code: string };
+type CommandArgs = [command: ClientCommand, ack: (reply: Receipt) => void]
+  | [activity: Extract<ClientCommand, { type: "PLAYER_ACTIVITY" }>];
 type Client = Socket<{ event: (event: ServerEvent) => void },
-  { command: (command: ClientCommand, ack: (reply: Receipt) => void) => void }>;
+  { command: (...args: CommandArgs) => void }>;
 
 interface State {
   status: "connecting" | "ready" | "offline";
@@ -164,6 +167,7 @@ export function receive(event: ServerEvent) {
       if (!get().muted) playIntro();
       return set({ zoom: null });
     case "AFK_WARNING": return set({ warning: { until: Date.now() + event.secondsRemaining * 1000 } });
+    case "AFK_CLEARED": return set({ warning: null });
     case "HOST_CHANGED": {
       const host = room?.players.find(p => p.playerId === event.newHostPlayerId);
       if (host) notify(host.playerId === room?.self.playerId ? "Ahora eres el anfitrión" : host.name + " dirige la sala");
@@ -191,7 +195,23 @@ export function receive(event: ServerEvent) {
 
 export function connect() {
   socket = io({ autoConnect: false, auth: callback => callback(auth ?? {}) });
-  socket.on("event", receive);
+  const activity = observeActivity({
+    playerId: () => {
+      const { room } = get();
+      return room?.phase === "MATCH_ABORTED" ? undefined : room?.self.playerId;
+    },
+    dismiss: () => { if (get().warning) set({ warning: null }); },
+    ping: () => {
+      if (!socket.connected || get().status !== "ready") return false;
+      // La presencia no ocupa el canal de confirmación de una acción de juego.
+      socket.emit("command", { type: "PLAYER_ACTIVITY" });
+      return true;
+    },
+  });
+  socket.on("event", event => {
+    receive(event);
+    if (event.type === "ROOM_STATE_SYNC") activity.flush();
+  });
   socket.on("connect", () => {
     // Con token esperamos la vista privada antes de habilitar los controles.
     if (!auth) set({ status: "ready" });
@@ -209,6 +229,7 @@ export function connect() {
   window.addEventListener("pageshow", resume);
   socket.connect();
   return () => {
+    activity.dispose();
     window.removeEventListener("pagehide", close);
     window.removeEventListener("pageshow", resume);
     socket.removeAllListeners();

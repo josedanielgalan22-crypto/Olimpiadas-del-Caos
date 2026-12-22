@@ -66,7 +66,9 @@ export class SessionTimers {
   constructor(private readonly wake: () => void) {}
 
   reset(playerId: string, now: number) {
+    const wasWarned = this.activity.get(playerId)?.warned ?? false;
     this.activity.set(playerId, { elapsed: 0, since: this.activeFrom(playerId, now), warned: false });
+    return wasWarned;
   }
 
   private activeFrom(id: string, now: number) {
