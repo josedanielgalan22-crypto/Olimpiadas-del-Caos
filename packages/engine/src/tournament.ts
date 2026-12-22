@@ -1,5 +1,5 @@
 import {
-  tournamentConfig, uiTheme, type ActivePowerPrompt, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
+  raceIntroMs, tournamentConfig, uiTheme, type ActivePowerPrompt, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
 } from "@olimpiadas/shared";
 import { createRace, raceIsOver, raceStandings, type RaceState } from "./board.js";
 import { pendingRollers, removeFromOrder, rollOrder, startDiceOrder, type DiceOrderState, type RollRound } from "./diceOrder.js";
@@ -45,6 +45,7 @@ type Stage =
   | { phase: RevealPhase; draft: DraftState; cardIndex: number }
   | { phase: PickingPhase; draft: DraftState }
   | { phase: "RACE_LINEUP_SELECT"; turnOrder: string[]; selections: Record<string, AthleteId> }
+  | { phase: "RACE_INTRO"; raceNumber: number; turnOrder: string[]; assignments: Record<string, AthleteId>; endsAt: number }
   | { phase: "RACE_ACTIVE"; race: RaceState }
   | { phase: "RACE_RESULTS"; dice: DiceOrderState | null }
   | { phase: "TOURNAMENT_PODIUM"; podium: string[]; rollRounds: RollRound[] };
@@ -57,7 +58,7 @@ export type TournamentAction =
   | { type: "START_MATCH" | "ROLL_ORDER_DICE" | "SKIP_DRAFT_REVEAL" | "ROLL_TURN_DICE" | "STAND_UP"; playerId: string }
   | { type: "CONFIRM_DRAFT_PICK" | "SELECT_RACE_ATHLETE"; playerId: string; athleteId: AthleteId }
   | { type: "ORDER_ROLL_TIMEOUT" | "NEXT_REVEAL_CARD" | "DRAFT_PICK_TIMEOUT" | "LINEUP_TIMEOUT"
-      | "TURN_ROLL_TIMEOUT" | "STAND_UP_TIMEOUT" | "ADVANCE_RESULTS" };
+      | "END_RACE_INTRO" | "TURN_ROLL_TIMEOUT" | "STAND_UP_TIMEOUT" | "ADVANCE_RESULTS" };
 
 export type EngineEvent = ServerEvent
   | { type: "AUTO_PICK_TIMEOUT"; playerId: string; athleteId: AthleteId }
@@ -269,6 +270,12 @@ export function transition(state: TournamentState, action: TournamentAction, rng
         return Object.keys(selections).length === data.players.length
           ? transition(next.state, { type: "LINEUP_TIMEOUT" }, rng, nowMs) : next;
       }
+      if (state.phase === "RACE_INTRO") {
+        const assignments = { ...state.assignments };
+        delete assignments[action.playerId];
+        return done({ phase: state.phase, turnOrder: state.turnOrder.filter(keep), assignments,
+          raceNumber: state.raceNumber, endsAt: state.endsAt });
+      }
       if (state.phase === "RACE_ACTIVE") {
         return applyTurn(state.race, withdrawRunner(state.race, action.playerId, rng, nowMs));
       }
@@ -344,10 +351,17 @@ export function transition(state: TournamentState, action: TournamentAction, rng
       if (Object.keys(selections).length < players.length) {
         return done({ phase: state.phase, turnOrder: state.turnOrder, selections });
       }
-      const { boardId, raceNumber } = tournamentConfig.races[raceResults.length]!;
-      const race = createRace(boardId, state.turnOrder, selections, raceNumber);
+      const { raceNumber } = tournamentConfig.races[raceResults.length]!;
       data.players = players.map(p => ({ ...p, usedAthleteIds: [...p.usedAthleteIds, selections[p.playerId]!] }));
       serverEvents.push({ type: "RACE_LINEUP_REVEALED", raceNumber, assignments: selections });
+      return done({ phase: "RACE_INTRO", raceNumber, turnOrder: state.turnOrder,
+        assignments: selections, endsAt: nowMs + raceIntroMs });
+    }
+
+    case "END_RACE_INTRO": {
+      if (state.phase !== "RACE_INTRO" || nowMs < state.endsAt) break;
+      const { boardId } = tournamentConfig.races[state.raceNumber - 1]!;
+      const race = createRace(boardId, state.turnOrder, state.assignments, state.raceNumber);
       return applyTurn(race, startRace(race, rng, nowMs));
     }
 

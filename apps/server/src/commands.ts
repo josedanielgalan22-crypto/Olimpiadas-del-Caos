@@ -1,11 +1,10 @@
-import { athletes, uiTheme, type ClientCommand } from "@olimpiadas/shared";
+import { athletes, playerProfileSchema, teamNameSchema, uiTheme, type ClientCommand } from "@olimpiadas/shared";
 import { z } from "zod";
 
 const cosmetics = {
   avatarId: z.enum(uiTheme.lobbyCosmetics.avatars.filter(a => a.unlocked).map(a => a.id)),
   colorId: z.enum(uiTheme.lobbyCosmetics.colors.filter(c => c.unlocked).map(c => c.id)),
 };
-const playerName = z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]+$/u);
 const roomCode = z.string().regex(/^[A-Z]{4}$/);
 const athleteId = z.enum(athletes.map(a => a.id));
 
@@ -15,8 +14,9 @@ export const credentials = z.strictObject({
 
 // La identidad, los plazos, los dados y los comandos internos nunca proceden del cliente.
 export const commandSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("CREATE_ROOM"), playerName, ...cosmetics }),
-  z.strictObject({ type: z.literal("JOIN_ROOM"), roomCode, playerName, ...cosmetics }),
+  z.strictObject({ type: z.literal("CREATE_ROOM"), ...playerProfileSchema.shape, ...cosmetics }),
+  z.strictObject({ type: z.literal("JOIN_ROOM"), roomCode, ...playerProfileSchema.shape, ...cosmetics }),
+  z.strictObject({ type: z.literal("UPDATE_TEAM_NAME"), teamName: teamNameSchema }),
   z.strictObject({ type: z.literal("UPDATE_COSMETICS"), ...cosmetics }),
   z.strictObject({ type: z.literal("START_MATCH") }),
   z.strictObject({ type: z.literal("ROLL_ORDER_DICE") }),

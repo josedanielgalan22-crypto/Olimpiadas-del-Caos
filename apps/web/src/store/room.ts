@@ -49,6 +49,9 @@ type Stage =
   | { phase: "RACE_LINEUP_SELECT"; game: TournamentView & {
       selection?: AthleteId; confirmedIds: string[]; turnOrder: string[];
     } }
+  | { phase: "RACE_INTRO"; game: TournamentView & {
+      raceNumber: number; assignments: Record<string, AthleteId>; turnOrder: string[];
+    } }
   | { phase: "RACE_ACTIVE"; game: TournamentView & {
       race: Race & { pendingPrompt: ActivePowerPrompt | null; decidingPlayerId: string | null; mustStandUp: boolean };
     } }
@@ -82,7 +85,12 @@ export function readRoom(event: EventOf<"ROOM_STATE_SYNC">) {
   return { room, sessionToken };
 }
 
+export function playerLabel(player?: Pick<LobbyPlayer, "name" | "teamName">) {
+  const team = player?.teamName?.trim();
+  return player ? (team ? player.name + " de " + team : player.name) : "";
+}
+
 export function isPassive(room: Room) {
-  return ["LOBBY", "DRAFT_1_REVEAL", "DRAFT_2_REVEAL", "RACE_RESULTS", "TOURNAMENT_PODIUM", "MATCH_ABORTED"]
+  return ["LOBBY", "DRAFT_1_REVEAL", "DRAFT_2_REVEAL", "RACE_INTRO", "RACE_RESULTS", "TOURNAMENT_PODIUM", "MATCH_ABORTED"]
     .includes(room.phase);
 }

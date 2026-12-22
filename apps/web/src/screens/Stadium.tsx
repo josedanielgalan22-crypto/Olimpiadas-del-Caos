@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { ChevronDown, Dices, PersonStanding, Radio, ScrollText, Zap } from "lucide-react";
 import { boards, tournamentConfig, uiTheme, type AnimationStep } from "@olimpiadas/shared";
@@ -6,9 +6,10 @@ import { BoardTrackS, playerColor } from "../components/BoardTrackS.js";
 import { DiceRoller } from "../components/DiceRoller.js";
 import { Artwork, athleteById } from "../components/AthleteCard.js";
 import { PowerPromptModal } from "../components/PowerPromptModal.js";
+import { PowerNotice } from "../components/PowerNotice.js";
 import { Timer, useTimeLeft } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
-import type { RoomAt } from "../store/room.js";
+import { playerLabel, type RoomAt } from "../store/room.js";
 import { RaceResults, TieBreak } from "./Results.js";
 
 function Feed({ steps }: { steps: AnimationStep[] }) {
@@ -29,7 +30,7 @@ function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
   const left = useTimeLeft(room.deadline);
   const turn = decidingPlayerId ?? activePlayerId;
   const mine = turn === room.self.playerId;
-  const name = room.players.find(p => p.playerId === turn)?.name;
+  const name = playerLabel(room.players.find(p => p.playerId === turn));
   const canAct = mine && !decidingPlayerId;
   const message = mustStandUp ? mine ? "Has tropezado" : name + " debe levantarse" :
     decidingPlayerId ? mine ? "Decide tu poder" : name + " está decidiendo" :
@@ -56,19 +57,13 @@ function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
 
 export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_RESULTS"> }) {
   const playback = useGame(s => s.playback);
-  const lineup = useGame(s => s.lineup);
-  const [intro, setIntro] = useState(!!lineup);
-  useEffect(() => {
-    if (!intro) return;
-    const id = setTimeout(() => setIntro(false), 1500);
-    return () => clearTimeout(id);
-  }, [intro]);
-  if (room.phase === "RACE_RESULTS" && !playback.step && !playback.toasts.length) return <RaceResults room={room}/>;
+  const { powerNotice, rolling } = playback;
+  const step = playback.step ?? powerNotice;
+  if (room.phase === "RACE_RESULTS" && !step && !playback.toasts.length) return <RaceResults room={room}/>;
   const race = room.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)!.race;
   const board = boards.find(b => b.boardId === race.boardId)!;
   const config = tournamentConfig.races[race.raceNumber - 1]!;
   const runners = playback.runners ?? race.runners;
-  const { step, rolling } = playback;
   const actor = room.players.find(p => p.playerId === step?.actorPlayerId);
   return <main className="stage stadium">
     <header className="live-heading">
@@ -84,10 +79,10 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
         const score = playback.scores?.[p.playerId] ?? p.totalPoints;
         const active = r.playerId === (playback.step?.actorPlayerId ?? race.activePlayerId);
         return <motion.li key={r.playerId} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-          aria-current={active} title={athlete.name + " · " + athlete.fullDescription}
+          aria-current={active} title={playerLabel(p) + " · " + athlete.name + " · " + athlete.fullDescription}
           className={r.isEliminated ? "eliminated" : ""}>
           <div className="portrait" style={{ backgroundColor: playerColor(p) }}><Artwork id={r.athleteId}/></div>
-          <div className="runner-label"><strong>{p.name}{p.playerId === room.self.playerId && " (tú)"}</strong>
+          <div className="runner-label"><strong>{playerLabel(p)}{p.playerId === room.self.playerId && " (tú)"}</strong>
             <small>{r.isEliminated ? "Eliminado" : r.finished ? "Meta · " + r.finishRank + "º" :
               (r.isTripped ? "💫 " : r.attachedToPlayerId ? "🔗 " : "") + athlete.name}</small>
           </div>
@@ -97,15 +92,14 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
     </ol>
     <BoardTrackS race={race} players={room.players} playback={playback}/>
     {step ? <div className="turn-bar watching">
-      <strong className="truncate">{actor?.name}</strong>
+      <strong className="truncate">{playerLabel(actor)}</strong>
       {step.kind === "DICE_ROLLED" && step.diceValues?.length ?
         <DiceRoller key={step.stepId} values={step.diceValues} rolling={rolling}/> :
         <span>{step.toastText}</span>}
     </div> : room.phase === "RACE_ACTIVE" ? <TurnBar room={room}/> :
       <div className="finish-banner">¡Meta!<TieBreak room={room}/></div>}
     <Feed steps={playback.feed}/>
-    {intro && !playback.step && <motion.div className="lineup-flash" initial={{ scale: .75 }} animate={{ scale: 1 }}>
-      ¡Atletas revelados!
-    </motion.div>}
+    {powerNotice && <PowerNotice key={powerNotice.stepId} step={powerNotice}
+      actor={powerNotice.actorLabel ?? playerLabel(room.players.find(p => p.playerId === powerNotice.actorPlayerId))}/>}
   </main>;
 }

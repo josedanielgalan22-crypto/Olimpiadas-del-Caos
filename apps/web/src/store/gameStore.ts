@@ -3,7 +3,8 @@ import { io, type Socket } from "socket.io-client";
 import { create } from "zustand";
 import { AnimationQueue, idlePlayback, type Playback } from "../services/animationQueue.js";
 import { announceAthlete, cancelSpeech, unlockAudio } from "../services/tts.js";
-import { isPassive, readRoom, type EventOf, type Room } from "./room.js";
+import { playIntro, playPower, silenceSounds } from "../services/audio.js";
+import { isPassive, playerLabel, readRoom, type EventOf, type Room } from "./room.js";
 import { readSession, saveSession } from "./session.js";
 
 type Receipt = { ok: true } | { ok: false; code: string };
@@ -20,14 +21,13 @@ interface State {
   turn: EventOf<"DRAFT_TURN_CHANGED"> | null;
   card: EventOf<"REVEAL_CARD_SHOW"> | null;
   zoom: AthleteId | null;
-  lineup: EventOf<"RACE_LINEUP_REVEALED"> | null;
   playback: Playback;
   warning: { until: number; pausedAt?: number } | null;
   abortMessage: string;
 }
 
 const empty = {
-  room: null, order: null, turn: null, card: null, zoom: null, lineup: null,
+  room: null, order: null, turn: null, card: null, zoom: null,
   warning: null, pending: null, abortMessage: "", playback: idlePlayback,
 };
 
@@ -36,7 +36,9 @@ export const useGame = create<State>(() => ({
 }));
 
 const { getState: get, setState: set } = useGame;
-const animations = new AnimationQueue(playback => set({ playback }));
+const animations = new AnimationQueue(playback => set({ playback }), () => {
+  if (!get().muted) playPower();
+});
 let stagedSteps: EventOf<"ANIMATION_BATCH">["steps"] = [];
 function clearPlayback() {
   stagedSteps = [];
@@ -63,7 +65,10 @@ function narrateCard() {
 export function toggleMute() {
   const muted = !get().muted;
   set({ muted });
-  if (muted) cancelSpeech();
+  if (muted) {
+    silenceSounds();
+    cancelSpeech();
+  }
   else {
     unlockAudio();
     narrateCard();
@@ -90,8 +95,9 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
   if (room.phase === "RACE_ACTIVE" || room.phase === "RACE_RESULTS") {
     const race = room.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)!.race;
     const before = prev.room?.phase === "RACE_ACTIVE" ? prev.room.game.race : race;
-    animations.enqueue({
+    if (stagedSteps.length) animations.enqueue({
       steps: stagedSteps, before: before.runners, after: race.runners, originId: before.activePlayerId,
+      labels: Object.fromEntries((prev.room?.players ?? room.players).map(p => [p.playerId, playerLabel(p)])),
       scores: Object.fromEntries((prev.room?.players ?? room.players).map(p => [p.playerId, p.totalPoints])),
     });
     stagedSteps = [];
@@ -114,7 +120,6 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
     room, status: "ready", warning,
     zoom: prev.zoom && available.includes(prev.zoom) ? prev.zoom : null,
     ...(changed && { card: null, order: null, turn: null }),
-    ...(room.phase !== "RACE_ACTIVE" && { lineup: null }),
   });
 }
 
@@ -155,7 +160,9 @@ export function receive(event: ServerEvent) {
       if (event.autoPicked && owner?.playerId === room?.self.playerId) notify("Tiempo agotado · Atleta asignado");
       break;
     }
-    case "RACE_LINEUP_REVEALED": return set({ lineup: event, zoom: null });
+    case "RACE_LINEUP_REVEALED":
+      if (!get().muted) playIntro();
+      return set({ zoom: null });
     case "AFK_WARNING": return set({ warning: { until: Date.now() + event.secondsRemaining * 1000 } });
     case "HOST_CHANGED": {
       const host = room?.players.find(p => p.playerId === event.newHostPlayerId);

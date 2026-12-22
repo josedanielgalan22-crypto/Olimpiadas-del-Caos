@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Check, Clock3, Copy, Volume2, VolumeX } from "lucide-react";
-import { uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
+import { Check, Clock3, Copy, Shield, Volume2, VolumeX } from "lucide-react";
+import { teamNameLimit, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
 import { notify, toggleMute, useGame } from "../store/gameStore.js";
+
+export function TeamField({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  return <label className="field">
+    <div>Nombre del equipo <small className="muted">(opcional)</small></div>
+    <span><Shield/><input value={value} onChange={e => onChange(e.target.value)}
+      maxLength={teamNameLimit} autoComplete="off" placeholder="Rayo Vallecano"/></span>
+  </label>;
+}
 
 export function AudioButton() {
   const muted = useGame(s => s.muted);

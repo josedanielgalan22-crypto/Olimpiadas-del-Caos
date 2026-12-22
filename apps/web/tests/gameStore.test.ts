@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { receive, toggleMute, useGame, zoom } from "../src/store/gameStore.js";
 import { readSession } from "../src/store/session.js";
 import { unlockAudio } from "../src/services/tts.js";
+import * as audio from "../src/services/audio.js";
 
 const self: LobbyPlayer = {
   playerId: "a", name: "Ada", avatarId: "av_star", colorId: "col_red",
@@ -46,6 +47,38 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("la sincronización no repite los sonidos ni avisos y el silencio se aplica incluso a los poderes en espera", () => {
+  const intro = vi.spyOn(audio, "playIntro");
+  const power = vi.spyOn(audio, "playPower");
+  const game = { race: { activePlayerId: "a", runners: [] } };
+  try {
+    sync("RACE_LINEUP_SELECT");
+    receive({ type: "RACE_LINEUP_REVEALED", raceNumber: 1, assignments: { a: "ath_02", b: "ath_28" } });
+    sync("RACE_INTRO", { serverTime: 4500, expiresAt: 7000 });
+    expect(state().room?.deadline).toBe(102500);
+    expect(intro).toHaveBeenCalledTimes(1);
+    sync("RACE_ACTIVE", { game });
+    receive({ type: "ANIMATION_BATCH", steps: ["ath_02", "ath_28"].map((athleteId, i) => ({
+      stepId: String(i), kind: "POWER_TRIGGERED", actorPlayerId: "a", athleteId, toastText: "Efecto", feedText: "FX",
+    })) });
+    sync("RACE_ACTIVE", { game });
+    expect(power).toHaveBeenCalledTimes(1);
+    toggleMute();
+    vi.advanceTimersByTime(3000);
+    expect(state().playback.powerNotice?.athleteId).toBe("ath_28");
+    expect(power).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(3000);
+    toggleMute();
+    sync("RACE_ACTIVE", { game, sessionToken: "recuperada" });
+    expect(state().playback.powerNotice).toBeUndefined();
+    expect(power).toHaveBeenCalledTimes(1);
+    expect(intro).toHaveBeenCalledTimes(1);
+  } finally {
+    sync("LOBBY");
+    vi.restoreAllMocks();
+  }
 });
 
 it("conserva el token privado entre sincronizaciones y ajusta la hora del servidor al reloj local", () => {

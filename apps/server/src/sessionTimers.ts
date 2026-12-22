@@ -1,5 +1,5 @@
 import { pendingAction, type TournamentAction, type TournamentState } from "@olimpiadas/engine";
-import { athletes, stepDurationMs, uiTheme, type AnimationStep } from "@olimpiadas/shared";
+import { athletes, powerNoticeMs, stepDurationMs, uiTheme, type AnimationStep } from "@olimpiadas/shared";
 
 const { afkWarning, afkKick } = uiTheme.sessionTimeoutsSeconds;
 const resultsMs = 5_000;
@@ -21,11 +21,12 @@ interface Deadline {
 }
 
 function interactive(state: TournamentState | null) {
-  return !!state && !["LOBBY", "DRAFT_1_REVEAL", "DRAFT_2_REVEAL", "RACE_RESULTS", "TOURNAMENT_PODIUM"].includes(state.phase);
+  return !!state && !["LOBBY", "DRAFT_1_REVEAL", "DRAFT_2_REVEAL", "RACE_INTRO", "RACE_RESULTS", "TOURNAMENT_PODIUM"].includes(state.phase);
 }
 
 function deadlineFor(state: TournamentState | null, now: number): Deadline | null {
   if (!state) return null;
+  if (state.phase === "RACE_INTRO") return { action: { type: "END_RACE_INTRO" }, expiresAt: state.endsAt };
   const pending = pendingAction(state);
   if (pending) return { action: pending, expiresAt: now + pending.timeoutSeconds * 1000 };
   if ("cardIndex" in state) {
@@ -58,6 +59,7 @@ export class SessionTimers {
   private alarm?: ReturnType<typeof setTimeout>;
   private running = false;
   private playbackEndsAt = 0;
+  private noticesEndAt = 0;
   private toastEndsAt = 0;
   private decidingPlayerId?: string;
 
@@ -69,7 +71,7 @@ export class SessionTimers {
 
   private activeFrom(id: string, now: number) {
     if (!this.running || id === this.decidingPlayerId) return null;
-    return Math.max(now, this.playbackEndsAt);
+    return Math.max(now, this.playbackEndsAt, this.noticesEndAt);
   }
 
   remove(playerId: string) {
@@ -92,17 +94,19 @@ export class SessionTimers {
     now: number, steps: AnimationStep[] = []) {
     // Los lotes se reproducen en serie aunque una decisión o desempate se resuelva de inmediato.
     if (after?.phase !== "RACE_ACTIVE" && after?.phase !== "RACE_RESULTS") {
-      this.playbackEndsAt = this.toastEndsAt = 0;
+      this.playbackEndsAt = this.toastEndsAt = this.noticesEndAt = 0;
     }
     for (const step of steps) {
       const start = Math.max(now, this.playbackEndsAt);
       this.playbackEndsAt = start + stepDurationMs(step);
+      // Los avisos se leen en serie mientras siguen avanzando las fichas.
+      if (step.kind === "POWER_TRIGGERED") this.noticesEndAt = Math.max(start, this.noticesEndAt) + powerNoticeMs;
       this.toastEndsAt = start + uiTheme.animationTimingsMs.toastDuration;
     }
-    const opensAt = Math.max(now, this.playbackEndsAt);
+    const opensAt = Math.max(now, this.playbackEndsAt, this.noticesEndAt);
     const next = deadlineFor(after, opensAt);
     if (next?.action.type === "ADVANCE_RESULTS") {
-      next.expiresAt = Math.max(now, this.playbackEndsAt, this.toastEndsAt) + resultsMs;
+      next.expiresAt = Math.max(opensAt, this.toastEndsAt) + resultsMs;
     }
     const old = this.deadline;
     if (next?.action.type === "POWER_DECISION_TIMEOUT" && old?.action.type === "POWER_DECISION_TIMEOUT" &&

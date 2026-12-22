@@ -511,17 +511,20 @@ test("la presentación simultánea de atletas abre ON_RACE_START y vuelve a PRE_
     ...lobby, phase: "RACE_LINEUP_SELECT", turnOrder: ["a", "b"], selections: {},
     players: lobby.players.map(p => ({ ...p, team: p.playerId === "a" ? ["ath_02"] : ["ath_08"] })),
   };
-  const reveal = transition(state, { type: "LINEUP_TIMEOUT" }, sequence(0, 0), 500);
-  expect(reveal.serverEvents.map(e => e.type)).toEqual(["RACE_LINEUP_REVEALED", "POWER_DECISION_PROMPT"]);
-  expect(reveal.pendingPrompt).toMatchObject({ targetPlayerId: "b", hook: "ON_RACE_START", expiresAt: 30500 });
+  const intro = transition(state, { type: "LINEUP_TIMEOUT" }, sequence(0, 0), 500);
+  expect(intro.serverEvents.map(e => e.type)).toEqual(["RACE_LINEUP_REVEALED"]);
+  expect(intro.pendingPrompt).toBeNull();
+  const reveal = transition(intro.state, { type: "END_RACE_INTRO" }, sequence(), 7500);
+  expect(reveal.serverEvents.map(e => e.type)).toEqual(["POWER_DECISION_PROMPT"]);
+  expect(reveal.pendingPrompt).toMatchObject({ targetPlayerId: "b", hook: "ON_RACE_START", expiresAt: 37500 });
   const chooseMove = transition(reveal.state, {
     type: "POWER_DECISION_TIMEOUT", promptId: reveal.pendingPrompt!.promptId,
-  }, sequence(0), 30500);
-  expect(chooseMove.pendingPrompt).toMatchObject({ targetPlayerId: "a", hook: "PRE_ROLL", expiresAt: 60500 });
+  }, sequence(0), 37500);
+  expect(chooseMove.pendingPrompt).toMatchObject({ targetPlayerId: "a", hook: "PRE_ROLL", expiresAt: 67500 });
   expect(chooseMove.pendingPrompt?.promptId).not.toBe(reveal.pendingPrompt?.promptId);
   const fixed = transition(chooseMove.state, {
     type: "POWER_DECISION_TIMEOUT", promptId: chooseMove.pendingPrompt!.promptId,
-  }, sequence(), 60500);
+  }, sequence(), 67500);
   expect(atPhase(fixed.state, "RACE_ACTIVE").race.runners[0]?.position).toBe(5);
   expect(pendingAction(fixed.state)).toMatchObject({ type: "TURN_ROLL_TIMEOUT", playerIds: ["b"] });
 });

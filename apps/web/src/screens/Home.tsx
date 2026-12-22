@@ -3,11 +3,13 @@ import { ArrowLeft, CirclePlus, Flag, LogIn, UserRound, UsersRound } from "lucid
 import { uiTheme } from "@olimpiadas/shared";
 import { motion } from "framer-motion";
 import { Logo } from "../components/Logo.js";
+import { TeamField } from "../components/ui.js";
 import { send, useReady } from "../store/gameStore.js";
 import { unlockAudio } from "../services/tts.js";
 
 export function Home() {
   const [name, setName] = useState("");
+  const [teamName, setTeamName] = useState("");
   const [joining, setJoining] = useState(false);
   const [code, setCode] = useState("");
   const ready = useReady();
@@ -16,7 +18,7 @@ export function Home() {
     unlockAudio();
     const { avatars, colors } = uiTheme.lobbyCosmetics;
     const profile = {
-      playerName: name.trim(), avatarId: avatars.find(a => a.unlocked)!.id,
+      playerName: name.trim(), teamName: teamName.trim() || undefined, avatarId: avatars.find(a => a.unlocked)!.id,
       colorId: colors.find(c => c.unlocked)!.id,
     };
     send(joining ? { type: "JOIN_ROOM", roomCode: code, ...profile } : { type: "CREATE_ROOM", ...profile });
@@ -32,6 +34,7 @@ export function Home() {
           <span><UserRound/><input value={name} onChange={e => setName(e.target.value)}
             required pattern=".*\S.*" maxLength={40} autoComplete="nickname" placeholder="Escribe tu nombre" /></span>
         </label>
+        <TeamField value={teamName} onChange={setTeamName}/>
         {joining ? <>
           <label className="field">
             Código de sala

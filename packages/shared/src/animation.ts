@@ -1,6 +1,9 @@
 import { uiTheme } from "./config.js";
 import type { AnimationStep } from "./types.js";
 
+export const raceIntroMs = 7_000;
+export const powerNoticeMs = 3_000;
+
 // El servidor reserva tiempo para ver la llegada antes de iniciar la siguiente selección.
 export function stepDurationMs(step: AnimationStep) {
   const times = uiTheme.animationTimingsMs;

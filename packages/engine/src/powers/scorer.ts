@@ -5,9 +5,10 @@ function bite({ owner, rivals, num, fx, eliminate, points, claimReaction }: Powe
   if (owner.position < num("minTileIndex") || owner.position > num("maxTileIndex")) return;
   const victims = rivals.filter(r => r.position === owner.position && claimReaction(r));
   if (!victims.length) return;
-  fx("Mordisco", ...victims);
+  const reward = victims.length * num("pointsPerElimination");
+  fx(`Elimina a ${victims.length} ${victims.length === 1 ? "rival" : "rivales"} · +${reward} ${reward === 1 ? "pt" : "pts"}`, ...victims);
   eliminate(victims);
-  points(victims.length * num("pointsPerElimination"));
+  points(reward);
 }
 
 export const scorer = {
@@ -20,7 +21,7 @@ export const scorer = {
   SCORER_POINT_IF_SOLE_LAST: {
     ON_TURN_START({ rivals, owner, num, fx, points }) {
       if (rivals.length && rivals.every(r => r.position > owner.position)) {
-        fx("Última en solitario");
+        fx(`Última en solitario · +${num("bonusPoints")} pt`);
         points(num("bonusPoints"));
       }
     },
@@ -28,7 +29,7 @@ export const scorer = {
   SCORER_POINT_ON_SIX: {
     ROLL({ turn, num, fx, points }) {
       if (turn.baseRoll === num("triggerRoll")) {
-        fx("Seis premiado");
+        fx(`Seis premiado · +${num("bonusPoints")} pt`);
         points(num("bonusPoints"));
       }
     },
@@ -47,7 +48,7 @@ export const scorer = {
         const flag = `checkpoint${index}`;
         if (owner.position >= index && !owner.usedOnceFlags[flag]) {
           owner.usedOnceFlags[flag] = true;
-          fx(`Hito de la casilla ${index}`);
+          fx(`Hito de la casilla ${index} · +${num("pointsPerCheckpoint")} pt`);
           points(num("pointsPerCheckpoint"));
         }
       }
@@ -56,7 +57,7 @@ export const scorer = {
   SCORER_THIRD_PLACE_BONUS: {
     ON_RACE_END({ owner, race, num, fx, points }) {
       if (raceStandings(race.runners)[num("targetRank") - 1] === owner.playerId) {
-        fx("Medalla de bronce");
+        fx(`Medalla de bronce · +${num("bonusPoints")} pts`);
         points(num("bonusPoints"));
       }
     },

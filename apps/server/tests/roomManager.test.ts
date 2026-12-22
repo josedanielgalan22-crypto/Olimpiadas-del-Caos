@@ -1,7 +1,7 @@
 import type { TournamentPlayer } from "@olimpiadas/engine";
 import { athletes, stepDurationMs, type AthleteId, type ServerEvent } from "@olimpiadas/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Command } from "../src/commands.js";
+import { commandSchema, type Command } from "../src/commands.js";
 import { RoomManager, type Connection } from "../src/roomManager.js";
 import { revealDurationMs } from "../src/sessionTimers.js";
 
@@ -47,6 +47,13 @@ class Peer implements Connection {
   get interaction() { return this.state.players.find(p => p.playerId === this.id)!.lastInteractionAt; }
   get draftTurn() { return this.all("DRAFT_TURN_CHANGED").at(-1)!; }
   get prompt() { return this.all("POWER_DECISION_PROMPT").at(-1)!.prompt; }
+}
+
+function finishIntro(peer: Peer) {
+  expect(peer.state.phase).toBe("RACE_INTRO");
+  expect(peer.data.expiresAt).toBe(Date.now() + 7000);
+  tick(7000);
+  expect(peer.state.phase).toBe("RACE_ACTIVE");
 }
 
 function create() {
@@ -101,6 +108,81 @@ function lineup(peers: Peer[], firstPicks: AthleteId[] = ["ath_02", "ath_03"]) {
   rollOrder(peers);
   expect(peers[0]!.state.phase).toBe("RACE_LINEUP_SELECT");
 }
+
+it("valida los equipos en creación, unión y edición, y sincroniza también su borrado", () => {
+  const a = new Peer(), b = new Peer();
+  const create = { type: "CREATE_ROOM", playerName: "Ada", ...cosmetics } as const;
+  a.act(commandSchema.parse({ ...create, teamName: "  Rayo Vallecano " }));
+  const join = { ...create, type: "JOIN_ROOM", playerName: "Bea", roomCode: a.state.roomCode } as const;
+  b.act(commandSchema.parse({ ...join, teamName: "   " }));
+  expect(b.state.players[0]?.teamName).toBe("Rayo Vallecano");
+  expect(a.state.players[1]).not.toHaveProperty("teamName");
+  for (const cmd of [create, join, { type: "UPDATE_TEAM_NAME" }]) {
+    for (const teamName of ["x".repeat(25), 3, null, "A\nB"]) {
+      expect(commandSchema.safeParse({ ...cmd, teamName }).success).toBe(false);
+    }
+    expect(commandSchema.parse({ ...cmd, teamName: " " + "x".repeat(24) })).toHaveProperty("teamName", "x".repeat(24));
+  }
+  a.act({ type: "UPDATE_TEAM_NAME", teamName: " " });
+  expect(b.state.players[0]).not.toHaveProperty("teamName");
+  b.act({ type: "UPDATE_TEAM_NAME", teamName: "  Las Águilas  " });
+  expect(a.state.players[1]?.teamName).toBe("Las Águilas");
+  a.act({ type: "START_MATCH" });
+  expect(() => b.act({ type: "UPDATE_TEAM_NAME", teamName: "Otra" })).toThrow(/lobby/);
+  expect(a.state.players[1]?.teamName).toBe("Las Águilas");
+});
+
+it("presenta durante 7 s sin dados ni poderes y conserva equipos y plazo si hay reconexión y cambio de host", () => {
+  const a = create(), b = new Peer();
+  b.act({ type: "JOIN_ROOM", roomCode: a.state.roomCode, playerName: "Bea", teamName: " Sol ", ...cosmetics });
+  const c = join(a, "Cris");
+  lineup([a, b, c], ["ath_03", "ath_04", "ath_06"]);
+  for (const p of [a, b, c]) {
+    p.act({ type: "SELECT_RACE_ATHLETE", athleteId: p.data.game.players.find(x => x.playerId === p.id)!.team[0]! });
+  }
+  const end = Date.now() + 7000;
+  for (const p of [a, b, c]) {
+    expect(p.state.phase).toBe("RACE_INTRO");
+    expect(p.data.expiresAt).toBe(end);
+    expect(p.all("TURN_ROLL_PROMPT")).toHaveLength(0);
+    expect(p.all("POWER_DECISION_PROMPT")).toHaveLength(0);
+  }
+  expect(() => a.act({ type: "ROLL_TURN_DICE" })).toThrow();
+  tick(2500);
+  rooms.disconnect(b);
+  const back = new Peer();
+  rooms.reconnect(back, a.state.roomCode, b.token);
+  expect(back.state.players[1]?.teamName).toBe("Sol");
+  expect(back.data).toMatchObject({ expiresAt: end, game: { assignments: a.all("RACE_LINEUP_REVEALED")[0]!.assignments } });
+  expect(back.all("RACE_LINEUP_REVEALED")).toHaveLength(0);
+  a.act({ type: "LEAVE_MATCH" });
+  expect(back.data.game).toMatchObject({ turnOrder: [b.id, c.id] });
+  expect(back.data.game).not.toHaveProperty(["assignments", a.id]);
+  tick(4499);
+  expect(back.state.phase).toBe("RACE_INTRO");
+  expect(() => back.act({ type: "ROLL_TURN_DICE" })).toThrow();
+  tick(1);
+  expect(back.state.phase).toBe("RACE_ACTIVE");
+  expect(back.data.expiresAt).toBe(end + 20_000);
+  expect(back.state.players[0]?.teamName).toBe("Sol");
+  back.act({ type: "ROLL_TURN_DICE" });
+  expect(c.data).toMatchObject({ lastTurnRoll: { playerId: b.id, autoRolled: false } });
+  expect(c.all("ANIMATION_BATCH").at(-1)?.steps[0]?.kind).toBe("DICE_ROLLED");
+});
+
+it("reserva la lectura de dos poderes seguidos sin consumir segundos de la tirada siguiente", () => {
+  const a = create(), b = join(a);
+  poolIndexes.push(27, 3);
+  lineup([a, b], ["ath_04", "ath_28"]);
+  a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_04" });
+  b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_28" });
+  finishIntro(a);
+  rolls.push(6);
+  a.act({ type: "ROLL_TURN_DICE" });
+  const powers = b.all("ANIMATION_BATCH").at(-1)!.steps.filter(step => step.kind === "POWER_TRIGGERED");
+  expect(powers.map(step => step.athleteId)).toEqual(["ath_28", "ath_04"]);
+  expect(b.data.expiresAt).toBe(Date.now() + 1050 + 2 * 3000 + 20_000);
+});
 
 it("aísla salas de cuatro letras, admite hasta seis personas y limita los cambios de cosméticos al lobby", () => {
   const a = create();
@@ -166,6 +248,7 @@ it("conserva el plazo de Pulpo al salir el primer corredor y solo admite rivales
   a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_02" });
   b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_08" });
   c.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_01" });
+  finishIntro(a);
   const { promptId, expiresAt } = b.prompt;
   tick(7_000);
   a.act({ type: "LEAVE_MATCH" });
@@ -270,6 +353,7 @@ it("avisa en privado a 45 s, expulsa al host a 60 s incluso tras reconectar y ca
 it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devuelve la revancha al lobby", () => {
   const a = create();
   const b = join(a);
+  b.act({ type: "UPDATE_TEAM_NAME", teamName: "Rayo" });
   lineup([a, b]);
   expect(() => a.act({ type: "REQUEST_REMATCH" })).toThrow();
   rolls.push(...Array.from({ length: 300 }, (_, i) => 6 - i % 4));
@@ -280,6 +364,8 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
       const athleteId = player.team.find(id => !player.usedAthleteIds.includes(id))!;
       p.act({ type: "SELECT_RACE_ATHLETE", athleteId });
     }
+    finishIntro(a);
+    expect(a.state.players[1]?.teamName).toBe("Rayo");
     for (let n = 0; n < 100 && a.state.phase === "RACE_ACTIVE"; n++) {
       for (const p of [a, b]) p.act({ type: "PING_ALIVE" });
       tick(a.data.expiresAt! - Date.now());
@@ -302,6 +388,7 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
     }
   }
   expect(a.state.phase).toBe("TOURNAMENT_PODIUM");
+  expect(a.state.players[1]?.teamName).toBe("Rayo");
   expect(a.data.game.podium).toHaveLength(2);
   expect(a.all("RACE_LINEUP_REVEALED").map(e => e.raceNumber)).toEqual([1, 2, 3, 4]);
   tick(120_000);
@@ -423,7 +510,7 @@ it("oculta elecciones incluso al reconectar y revela a los 20 s sin alargar la s
   expect(back.all("RACE_LINEUP_REVEALED")).toMatchObject([
     { raceNumber: 1, assignments: { [a.id]: "ath_02", [b.id]: "ath_03" } },
   ]);
-  expect(back.state.phase).toBe("RACE_ACTIVE");
+  finishIntro(back);
   expect(back.all("POWER_DECISION_PROMPT")).toHaveLength(0);
   expect(back.data.game).toMatchObject({ race: { pendingPrompt: null, decidingPlayerId: a.id } });
   expect(back.data.game).not.toHaveProperty("race.turn");
@@ -437,6 +524,7 @@ it("respeta 30 s de decisión y 20 s de tirada además de las animaciones sin si
   lineup([a, b]);
   a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_02" });
   b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
+  finishIntro(a);
   const start = Date.now();
   const choice = { type: "SUBMIT_POWER_DECISION", promptId: a.prompt.promptId, decision: "ROLL" } as const;
   expect(() => b.act(choice)).toThrow();
@@ -446,14 +534,14 @@ it("respeta 30 s de decisión y 20 s de tirada además de las animaciones sin si
   expect(a.all("TURN_ROLL_PROMPT")).toHaveLength(0);
   tick(1);
   expect(a.data.game).toMatchObject({ race: { runners: [{ position: 5 }, { position: 0 }] } });
-  const playback = b.all("ANIMATION_BATCH").at(-1)!.steps.reduce((ms, s) => ms + stepDurationMs(s), 0);
+  const playback = Math.max(3000, b.all("ANIMATION_BATCH").at(-1)!.steps.reduce((ms, s) => ms + stepDurationMs(s), 0));
   expect(b.all("TURN_ROLL_PROMPT").at(-1)).toMatchObject({ activePlayerId: b.id, expiresAt: start + 50_000 + playback });
   expect(() => a.act({ type: "ROLL_TURN_DICE" })).toThrow();
   tick(playback + 19_999);
   expect(b.all("POWER_DECISION_PROMPT")).toHaveLength(0);
   tick(1);
   expect(b.data).toMatchObject({ lastTurnRoll: { playerId: b.id, baseRoll: 1, autoRolled: true } });
-  expect(b.interaction).toBe(start);
+  expect(b.interaction).toBe(start - 7000);
   expect(b.prompt.hook).toBe("POST_ROLL");
   expect(a.all("POWER_DECISION_PROMPT")).toHaveLength(1);
   expect(b.prompt.expiresAt).toBe(Date.now() + 31_050);
@@ -462,7 +550,7 @@ it("respeta 30 s de decisión y 20 s de tirada además de las animaciones sin si
   expect(b.all("PLAYER_KICKED_AFK")).toHaveLength(0);
   tick(1);
   expect(a.data.game).toMatchObject({ race: { runners: [{ position: 5 }, { position: 1, isTripped: false }] } });
-  expect(a.interaction).toBe(start);
+  expect(a.interaction).toBe(start - 7000);
   expect(() => a.act(choice)).toThrow();
   a.act({ ...choice, promptId: a.prompt.promptId });
   expect(a.interaction).toBe(Date.now());
@@ -479,6 +567,7 @@ it.each([true, false])("el Canguro pierde exactamente un turno al levantarse tra
   lineup([a, b], ["ath_03", "ath_04"]);
   a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
   b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_04" });
+  finishIntro(a);
   rolls.push(2, 4, 3, 5);
   expect(() => a.act({ type: "STAND_UP" })).toThrow(/tropiezo/);
   a.act({ type: "ROLL_TURN_DICE" });
@@ -489,7 +578,7 @@ it.each([true, false])("el Canguro pierde exactamente un turno al levantarse tra
   tick(b.data.expiresAt! - Date.now() - 20_000);
   const priorRollPrompts = a.all("TURN_ROLL_PROMPT").length;
   b.act({ type: "ROLL_TURN_DICE" });
-  const playback = b.all("ANIMATION_BATCH").at(-1)!.steps.reduce((ms, s) => ms + stepDurationMs(s), 0);
+  const playback = Math.max(1050 + 3000, b.all("ANIMATION_BATCH").at(-1)!.steps.reduce((ms, s) => ms + stepDurationMs(s), 0));
   const expiresAt = Date.now() + playback + 20_000;
   expect(a.all("TURN_ROLL_PROMPT")).toHaveLength(priorRollPrompts);
   expect(a.all("STAND_UP_PROMPT").at(-1)).toMatchObject({ activePlayerId: a.id, expiresAt });
@@ -526,6 +615,7 @@ it("acepta el poder durante el último segundo real y conserva la gracia tras PI
   lineup([a, b]);
   a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_02" });
   b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
+  finishIntro(a);
   a.act({ type: "SUBMIT_POWER_DECISION", promptId: a.prompt.promptId, decision: "ROLL" });
   rolls.push(2, 6);
   a.act({ type: "ROLL_TURN_DICE" });
@@ -580,6 +670,7 @@ it.each([true, false])("mantiene los plazos ante Garrapata pegada al Guepardo do
   lineup([a, b], ["ath_01", "ath_19"]);
   a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_01" });
   b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_19" });
+  finishIntro(a);
   rolls.push(1, 3);
   for (const p of [a, b]) p.act({ type: "ROLL_TURN_DICE" });
   expect(b.prompt.hook).toBe("ON_SHARE_TILE");
@@ -609,7 +700,7 @@ it("continúa al salir el último por elegir o el dueño de un poder, y cancela 
     p.act({ type: "SELECT_RACE_ATHLETE", athleteId });
   }
   d.act({ type: "LEAVE_MATCH" });
-  expect(a.state.phase).toBe("RACE_ACTIVE");
+  finishIntro(a);
   expect(a.prompt.athleteId).toBe("ath_02");
   a.act({ type: "LEAVE_MATCH" });
   expect(b.data.game).toMatchObject({ race: {

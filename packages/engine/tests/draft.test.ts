@@ -98,9 +98,14 @@ test("blind pick privado hasta la revelación, el timeout de 20 s conserva las e
   expect(reveal.serverEvents).toEqual([{
     type: "RACE_LINEUP_REVEALED", raceNumber: 1, assignments: { a: athleteId, b: state.players[1]!.team[1] },
   }]);
-  expect(pendingAction(reveal.state)).toEqual({ type: "TURN_ROLL_TIMEOUT", playerIds: ["a"], timeoutSeconds: 20 });
-  expect(() => transition(reveal.state, { type: "ROLL_TURN_DICE", playerId: "b" }, sequence())).toThrow(/turno/);
-  const auto = transition(reveal.state, { type: "TURN_ROLL_TIMEOUT" }, sequence(3));
+  expect(reveal.state).toMatchObject({ phase: "RACE_INTRO", endsAt: 7000 });
+  expect(pendingAction(reveal.state)).toBeNull();
+  expect(() => transition(reveal.state, { type: "ROLL_TURN_DICE", playerId: "a" }, sequence(), 6999)).toThrow();
+  expect(() => transition(reveal.state, { type: "END_RACE_INTRO" }, sequence(), 6999)).toThrow();
+  const active = transition(reveal.state, { type: "END_RACE_INTRO" }, sequence(), 7000);
+  expect(pendingAction(active.state)).toEqual({ type: "TURN_ROLL_TIMEOUT", playerIds: ["a"], timeoutSeconds: 20 });
+  expect(() => transition(active.state, { type: "ROLL_TURN_DICE", playerId: "b" }, sequence())).toThrow(/turno/);
+  const auto = transition(active.state, { type: "TURN_ROLL_TIMEOUT" }, sequence(3));
   expect(auto.serverEvents).toContainEqual({ type: "TURN_ROLLED", playerId: "a", baseRoll: 3, autoRolled: true });
 });
 
@@ -131,6 +136,8 @@ test("torneo completo con órdenes independientes, cuatro alineaciones, inversi�
       }
       state = transition(state, { type: "SELECT_RACE_ATHLETE", playerId, athleteId: team[i]! }, sequence()).state;
     }
+    expect(atPhase(state, "RACE_INTRO").raceNumber).toBe(i + 1);
+    state = transition(state, { type: "END_RACE_INTRO" }, sequence(), 7000).state;
     const race = atPhase(state, "RACE_ACTIVE").race;
     expect(race.boardId).toBe(i % 2 === 0 ? "board_normal" : "board_chaos");
     expect(race.runners.map(r => r.playerId)).toEqual(order);
@@ -170,6 +177,7 @@ test("los bonus se abonan al instante una sola vez y el empate final admite vari
   let state: TournamentState = twoPlayerLineup();
   for (let number = 1; number <= 4; number++) {
     state = transition(state, { type: "LINEUP_TIMEOUT" }, minimum).state;
+    state = transition(state, { type: "END_RACE_INTRO" }, minimum, 7000).state;
     const chaos = number % 2 === 0;
     for (const roll of chaos ? [6, 6, 6, 4] : [6, 6, 6, 6, 6]) {
       for (let turn = 0; turn < 2; turn++) {

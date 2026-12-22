@@ -1,13 +1,17 @@
+import { useState } from "react";
 import { Check, Crown, Play, UsersRound } from "lucide-react";
 import { uiTheme } from "@olimpiadas/shared";
-import { Avatar, Banner } from "../components/ui.js";
+import { Avatar, Banner, TeamField } from "../components/ui.js";
 import { send, useReady } from "../store/gameStore.js";
-import type { Room } from "../store/room.js";
+import { playerLabel, type Room } from "../store/room.js";
 
 export function Lobby({ room: { self, players } }: { room: Room }) {
   const { avatars, colors } = uiTheme.lobbyCosmetics;
   const connected = players.filter(p => p.connected).length;
   const ready = useReady();
+  const [edit, setEdit] = useState<string>();
+  const team = self.teamName ?? "";
+  const changed = edit !== undefined && edit.trim() !== team;
   function update(avatarId: string, colorId: string) {
     send({ type: "UPDATE_COSMETICS", avatarId, colorId });
   }
@@ -21,7 +25,7 @@ export function Lobby({ room: { self, players } }: { room: Room }) {
             {players.map(p => <li key={p.playerId} className="player-row">
               <Avatar player={p}/>
               <div className="min-w-0 flex-1">
-                <strong className="block truncate">{p.name}</strong>
+                <strong className="block break-words">{playerLabel(p)}</strong>
                 <small>{p.connected ? (p.playerId === self.playerId ? "Tú" : "En línea") : "Desconectado"}</small>
               </div>
               {p.isHost && <Crown aria-label="Anfitrión" color="#91540c" fill="#ffcf24"/>}
@@ -30,6 +34,16 @@ export function Lobby({ room: { self, players } }: { room: Room }) {
           {players.length < 6 && <p className="muted mt-4">Comparte el código de la sala para invitar a tus amigos.</p>}
         </div>
         <div className="cosmetics">
+          <form className="team-edit" onSubmit={e => {
+            e.preventDefault();
+            if (ready && changed) {
+              send({ type: "UPDATE_TEAM_NAME", teamName: edit.trim() });
+              setEdit(undefined);
+            }
+          }}>
+            <TeamField value={edit ?? team} onChange={setEdit}/>
+            {changed && <button className="button purple" disabled={!ready}><Check/>Guardar equipo</button>}
+          </form>
           <h2 className="subtitle">Tu avatar</h2>
           <div className="options">
             {avatars.filter(a => a.unlocked).map(a => <button key={a.id} aria-label={a.label} title={a.label}
@@ -44,7 +58,7 @@ export function Lobby({ room: { self, players } }: { room: Room }) {
           </div>
         </div>
       </div>
-      {self.isHost && <button className="button gold mx-auto mt-6" disabled={!ready || connected < 2}
+      {self.isHost && <button className="button gold mx-auto mt-6" disabled={!ready || connected < 2 || changed}
         onClick={() => send({ type: "START_MATCH" })}><Play fill="currentColor"/>Iniciar Partida</button>}
       {(!self.isHost || connected < 2) && <p className="mt-4 text-center muted">
         {connected < 2 ? "Se necesitan al menos 2 jugadores conectados." : "Esperando a que el anfitrión inicie la partida…"}

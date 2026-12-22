@@ -6,6 +6,9 @@ const backend = "http://127.0.0.1:" + (process.env.PORT ?? 3000);
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: { output: { manualChunks: { validation: ["zod"] } } },
+  },
   server: {
     host: true,
     proxy: {

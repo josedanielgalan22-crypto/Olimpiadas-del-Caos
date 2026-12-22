@@ -22,7 +22,7 @@ export const sabotage = {
   SABOTAGE_TRIP_ON_SHARE: {
     ON_SHARE_TILE({ actor, trip, fx, num, claimReaction }) {
       if (actor.position < num("minTileIndex") || !claimReaction(actor)) return;
-      fx("Nube tóxica", actor);
+      fx("Provoca un tropiezo al compartir casilla", actor);
       trip(actor);
     },
   },
@@ -30,7 +30,7 @@ export const sabotage = {
     ON_LAND({ owner, rivals, num, fx, move, claimReaction }) {
       if (owner.position < num("minTileIndex")) return;
       const targets = rivals.filter(r => r.position === owner.position && claimReaction(r));
-      if (targets.length) fx("Embiste a los rivales", ...targets);
+      if (targets.length) fx(`Empuja ${Math.abs(num("knockback"))} casillas atrás`, ...targets);
       for (const target of targets) move(target, target.position + num("knockback"));
     },
   },

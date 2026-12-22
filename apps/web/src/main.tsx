@@ -6,6 +6,7 @@ import "./styles.css";
 import "./stadium.css";
 import "./effects.css";
 import "./dice.css";
+import "./presentation.css";
 import { App } from "./App.js";
 import { connect } from "./store/gameStore.js";
 

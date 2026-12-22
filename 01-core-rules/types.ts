@@ -8,6 +8,7 @@ export type GamePhase =
   | "DRAFT_2_PICKING"    // Snake draft 2 (zoom carta, 25s por turno)
   | "RACE_1_ORDER_ROLL"  // Tirada simultánea + desempates exclusiva para Carrera 1
   | "RACE_LINEUP_SELECT" // Elección secreta del atleta para la carrera actual
+  | "RACE_INTRO"         // Presentación simultánea antes de abrir el primer turno
   | "RACE_ACTIVE"        // Bucle de turnos (6 hooks)
   | "RACE_RESULTS"       // Reparto de puntos y cálculo de orden inverso para la siguiente
   | "TOURNAMENT_PODIUM"; // Clasificación final tras Carrera 4

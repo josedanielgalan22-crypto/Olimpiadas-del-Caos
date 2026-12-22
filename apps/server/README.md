@@ -17,6 +17,9 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
   `roomCode` junto con `payload.sessionToken` del primer `ROOM_STATE_SYNC` privado.
   Para reconectar usa `auth: { roomCode, sessionToken }` en Socket.io. Un asiento admite
   una sola conexión. La reconexión conserva identidad, turno e inactividad acumulada.
+- Tanto `CREATE_ROOM` como `JOIN_ROOM` admiten un `teamName` opcional. Se eliminan los
+  espacios exteriores y se aceptan hasta 24 caracteres. En el lobby, `UPDATE_TEAM_NAME`
+  lo cambia para el asiento conectado. Una cadena vacía lo elimina de la lista pública.
 - Cada `ROOM_STATE_SYNC` contiene la lista pública de jugadores y una vista por destinatario.
   En `payload`, `selfId` identifica al receptor, `game` contiene la vista del torneo,
   `serverTime` y `expiresAt` son milisegundos Unix y `lastTurnRoll` indica si la última
@@ -26,6 +29,9 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
   `stats` agrupa los tropiezos, eliminaciones y puntos de casillas por carrera y jugador.
 - En la selección de carrera, `game.selection` es la elección propia y `game.confirmedIds`
   solo indica quién confirmó. Las asignaciones se publican en `RACE_LINEUP_REVEALED`.
+  Durante los 7 segundos de `RACE_INTRO`, `game.assignments` conserva la alineación
+  y `expiresAt` indica el inicio de la carrera, también si se recupera la sesión.
+  Los dados y los poderes se habilitan al entrar en `RACE_ACTIVE`.
   Solo el dueño de la decisión recibe `POWER_DECISION_PROMPT`.
 - Si `game.race.mustStandUp` es verdadero, la sala recibe `STAND_UP_PROMPT` y el jugador
   en turno solo puede enviar `STAND_UP` como acción de carrera. Se levanta sin tirar
@@ -41,10 +47,12 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
 El servidor controla todos los vencimientos. Una respuesta parcial conserva el plazo común.
 Las tiradas manuales disponen de 20 segundos y las decisiones de poder de 30. En carrera
 ambos plazos empiezan tras la duración de la cola pendiente, incluidos 700 ms de giro y
-350 ms para leer el dado. El servidor pausa el reloj AFK durante esos pasos para todos y
+350 ms para leer el dado. Cada `POWER_TRIGGERED` añade un aviso de 3 segundos.
+Los avisos se muestran de uno en uno en paralelo a las animaciones de pista.
+El servidor espera a que terminen ambas colas y pausa el reloj AFK durante esos pasos para todos y
 durante la decisión para su titular. Ver el tablero o volver a decidir registra actividad
 sin alargar la decisión.
-Cada presentación dura 1800 ms más 80 ms por carácter de `name + ". " + ttsSummary`,
+En el draft, cada carta se presenta durante 1800 ms más 80 ms por carácter de `name + ". " + ttsSummary`,
 con un mínimo de 4200 ms y un máximo de 8500 ms. El anfitrión puede enviar `SKIP_DRAFT_REVEAL`
 para pasar a la siguiente carta y reiniciar su plazo. En la última carta se emite
 `REVEAL_SKIPPED` y se abre la selección. Los resultados disponen de 5 segundos después

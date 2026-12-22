@@ -3,7 +3,7 @@ import { uiTheme } from "@olimpiadas/shared";
 import { DiceRoller } from "../components/DiceRoller.js";
 import { Avatar, Banner, Timer } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
-import type { OrderRoom, RevealRoom, RoomAt } from "../store/room.js";
+import { playerLabel, type OrderRoom, type RevealRoom, type RoomAt } from "../store/room.js";
 
 // Al resolver el último dado el servidor cambia de fase en el mismo envío.
 export function OrderResult({ room }: { room: RevealRoom | RoomAt<"RACE_LINEUP_SELECT"> }) {
@@ -15,7 +15,7 @@ export function OrderResult({ room }: { room: RevealRoom | RoomAt<"RACE_LINEUP_S
       if (!player) return null;
       const values = history.rollRounds.flatMap(round => round.rolls[id] ?? []);
       return <li key={id}>
-        <span className="truncate">{player.name}</span>
+        <span className="truncate" title={playerLabel(player)}>{playerLabel(player)}</span>
         <span title={"Tiradas " + values.join(", ")}>
           {values.length > 0 && <DiceRoller values={[values.at(-1)!]}/>}
         </span>
@@ -49,7 +49,7 @@ export function Order({ room }: { room: OrderRoom }) {
           const value = privateValue ?? (rolled ? undefined : previous?.rolls[id]);
           return <div key={id} className={"roller " + (resolved ? "resolved" : tied ? "tie" : "")}>
             <Avatar player={player}/>
-            <strong className="truncate w-full">{player.name}</strong>
+            <strong className="truncate w-full" title={playerLabel(player)}>{playerLabel(player)}</strong>
             {value === undefined ? <div className="die">?</div> :
               <DiceRoller key={round + "-" + rolled} values={[value]}
                 rolling={!rolled && previous !== dice.rollRounds.at(-1) ? false : undefined}/>}

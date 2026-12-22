@@ -6,6 +6,13 @@ const text = z.string().min(1);
 const positiveInt = z.int().positive();
 const boardId = z.enum(["board_normal", "board_chaos"]);
 
+export const teamNameLimit = 24;
+export const teamNameSchema = z.string().trim().max(teamNameLimit).regex(/^[^\p{Cc}]*$/u);
+export const playerProfileSchema = z.object({
+  playerName: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]+$/u),
+  teamName: teamNameSchema.optional(),
+});
+
 export const tournamentSchema = z.strictObject({
   minPlayers: z.literal(2),
   maxPlayers: z.literal(6),

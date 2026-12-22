@@ -52,6 +52,35 @@ it("serializa dos lotes, conserva el origen y respeta cada intervalo del tema si
   expect(runner.position).toBe(0);
 });
 
+it("encola avisos de 3 segundos entre lotes y solo emite un sonido al entrar cada uno", () => {
+  const sound = vi.fn();
+  queue = new AnimationQueue(f => { frame = f; }, sound);
+  const powers = ["ath_02", "ath_04", "ath_28"].map(athleteId => ({
+    ...step(athleteId, "POWER_TRIGGERED"), athleteId,
+  }));
+  queue.enqueue({ ...batch, steps: [step("0", "DICE_ROLLED"), ...powers.slice(0, 2)] });
+  queue.enqueue({ ...batch, steps: [powers[2]!] });
+  vi.advanceTimersByTime(1049);
+  expect(frame.powerNotice).toBeUndefined();
+  expect(sound).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  for (const [i, power] of powers.entries()) {
+    expect(sound).toHaveBeenCalledTimes(i + 1);
+    expect(frame.powerNotice).toBe(power);
+    vi.advanceTimersByTime(2999);
+    expect(frame.powerNotice).toBe(power);
+    vi.advanceTimersByTime(1);
+  }
+  expect(frame.powerNotice).toBeUndefined();
+  expect(vi.getTimerCount()).toBe(0);
+  queue.enqueue({ ...batch, steps: powers });
+  vi.advanceTimersByTime(1900);
+  queue.clear();
+  vi.runAllTimers();
+  expect(sound).toHaveBeenCalledTimes(4);
+  expect(frame).toEqual(idlePlayback);
+});
+
 it("retira cada toast tras 1800 ms, mantiene cinco entradas y cancela el trabajo pendiente al salir", () => {
   queue.enqueue({ ...batch, steps: Array.from("1234567", n => step(n, "POWER_TRIGGERED")) });
   vi.advanceTimersByTime(1799);

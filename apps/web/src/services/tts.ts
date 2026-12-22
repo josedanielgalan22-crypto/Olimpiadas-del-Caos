@@ -1,6 +1,6 @@
 import { uiTheme } from "@olimpiadas/shared";
+import { unlockSounds } from "./audio.js";
 
-let context: AudioContext | undefined;
 let unlocked = false;
 let narration: AbortController | undefined;
 
@@ -22,12 +22,7 @@ function utterance(text: string, synth: SpeechSynthesis) {
 
 // Debe llamarse directamente en el gesto que abre la sala o activa el volumen.
 export function unlockAudio() {
-  try {
-    if (window.AudioContext) {
-      context ??= new AudioContext();
-      if (context.state === "suspended") void context.resume().catch(() => {});
-    }
-  } catch { /* La síntesis también funciona sin AudioContext. */ }
+  unlockSounds();
   const synth = speech();
   if (!synth || unlocked) return;
   synth.resume();

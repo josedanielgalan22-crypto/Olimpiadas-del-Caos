@@ -1,0 +1,168 @@
+.team-edit { display: grid; gap: 12px; margin-bottom: 20px; }
+.team-edit .button { font-size: 19px; min-height: 42px; }
+.field .muted { white-space: nowrap; font: 800 13px "Nunito Variable", sans-serif; }
+.home-center, .home-panel, .field, .field > span { min-width: 0; }
+.awards > *, .awards span, .results-panel p, .tile-detail span, .retired > div {
+  min-width: 0; overflow-wrap: anywhere;
+}
+.winners li strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+
+.stage.race-intro {
+  --gap: clamp(12px, 2svh, 22px);
+  padding-block: 74px 22px;
+  max-width: 1050px;
+  text-align: center;
+  gap: var(--gap);
+}
+.race-intro header { width: 100%; }
+.race-intro .heading { font-size: clamp(28px, 5.5svh, 52px); }
+.race-intro .clock { margin-top: 12px; }
+.race-intro .meter > div { background: linear-gradient(90deg, #18d990, #ffed57); }
+.race-intro .eyebrow { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.race-intro .eyebrow::before, .race-intro .eyebrow::after {
+  content: ""; height: 12px; width: 48px; transform: skew(-15deg);
+  background: conic-gradient(#fff 25%, #241054 0 50%, #fff 0 75%, #241054 0) 0 0 / 12px 12px;
+}
+.intro-grid {
+  display: flex; width: 100%; justify-content: center; flex-wrap: wrap;
+  gap: var(--gap); --columns: 3;
+}
+.intro-grid:is([data-count="2"], [data-count="4"]) { --columns: 2; max-width: 800px; }
+.intro-card {
+  width: calc((100% + var(--gap)) / var(--columns) - var(--gap));
+  display: grid; grid-template-rows: auto 1fr auto; min-width: 0;
+  color: var(--ink); background: linear-gradient(180deg,var(--tint),white 92%);
+  overflow: hidden; overflow-wrap: anywhere;
+  border-radius: 22px; border: 3px solid var(--ink);
+  box-shadow: inset 0 -5px var(--accent), 0 5px var(--ink), 0 12px 19px #1c074055;
+}
+.intro-owner {
+  padding: 6px 12px; background: var(--ink); color: white; font-size: 15px; line-height: 1.2;
+}
+.intro-owner b { color: #ffda32; font-weight: 1000; }
+.intro-card.entering { animation: card-arrives .32s ease-out backwards; }
+@keyframes card-arrives {
+  from { transform: translateY(9px) scale(.93); }
+  70% { transform: translateY(-2px) scale(1.015); }
+  to { transform: none; }
+}
+.intro-card .artwork {
+  margin: 5px auto; align-self: center;
+  font-size: clamp(68px, calc(26svh - 110px), 145px);
+  width: 1.36em; height: 1em;
+  background: radial-gradient(ellipse,white 25%,transparent 70%);
+}
+.intro-card img { transform: scale(1.12); }
+.intro-grid:is([data-count="2"], [data-count="3"]) .artwork { font-size: min(25svh, 19vw); }
+.intro-details { padding: 0 12px 15px; }
+.intro-details h2 { font: clamp(20px, 3.2svh, 28px)/1.07 var(--display); }
+.intro-details span {
+  display: inline-block; font-size: 13px; font-weight: 1000; background: var(--tint);
+  border-radius: 12px; padding: 1px 9px; margin: 3px 0;
+}
+.intro-details p { font-size: 15px; line-height: 1.16; font-weight: 800; }
+
+.power-notice {
+  position: fixed; top: max(14px, env(safe-area-inset-top)); inset-inline: 0; margin: auto;
+  width: min(445px, 100% - 24px); pointer-events: none; z-index: 17;
+  display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center;
+  padding: 10px 15px 10px 10px; border-radius: 24px; border: 3px solid;
+  color: white; background: linear-gradient(115deg,#492197,#251450 78%);
+  box-shadow: 0 4px 0 #170b49, 0 10px 24px #10032977;
+  line-height: 1.15; overflow-wrap: anywhere;
+  animation: power-appear ease-out both;
+}
+.power-notice > div:first-child { border-radius: 16px; border: 2px solid white; }
+.power-notice .artwork { width: 66px; height: 66px; font-size: 49px; }
+.power-notice small { color: #ffda32; font-weight: 1000; font-size: 13px; }
+.power-notice strong { display: block; font: 21px/1.12 var(--display); margin-block: 3px; }
+.power-notice p { font-size: 15px; color: #e6deff; }
+@keyframes power-appear {
+  0%, 100% { opacity: 0; transform: translateY(-14px) scale(.96); }
+  7%, 93% { opacity: 1; transform: none; }
+}
+@media (max-width: 800px) {
+  .power-notice { top: max(66px, calc(env(safe-area-inset-top) + 56px)); gap: 9px; }
+  .power-notice .artwork { width: 53px; height: 53px; font-size: 40px; }
+  .power-notice strong { font-size: 18px; }
+}
+@media (max-width: 700px) {
+  .home-center { margin-top: clamp(28px, calc(35svh - 160px), 130px); }
+  .home-panel { gap: 13px; padding-block: 15px 22px; }
+  .home-panel .field { font-size: 20px; gap: 5px; }
+  .stage.race-intro { width: calc(100% - 20px); padding-block: 68px 12px; --gap: 8px; }
+  .race-intro .eyebrow { font-size: 12px; margin-bottom: 3px; }
+  .race-intro .heading { font-size: clamp(23px, 7.3vw, 35px); }
+  .race-intro .clock { margin-top: 6px; width: 88%; }
+  .intro-grid { text-align: left; }
+  .intro-card {
+    grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; width: 100%;
+    border-radius: 15px; border-width: 2px; box-shadow: 0 3px var(--ink);
+    background: linear-gradient(105deg, var(--tint), white 72%); border-left: 5px solid var(--accent);
+  }
+  .intro-grid .intro-card .artwork {
+    grid-column: 1; grid-row: 1 / 3; margin: 4px;
+    font-size: clamp(47px, 15vw, 75px); width: 1.15em; height: 1.18em;
+  }
+  .intro-owner { background: transparent; padding: 6px 6px 0 0; color: var(--ink); font-size: 13px; }
+  .intro-owner b { color: #5522af; }
+  .intro-details { align-self: center; padding: 1px 6px 6px 0; }
+  .intro-details h2 { font-size: clamp(16px,4.7vw,21px); display: inline; }
+  .intro-details span { margin: 0 0 0 5px; padding: 0 4px; font-size: 11px; vertical-align: 2px; }
+  .intro-details p { font-size: clamp(13px,3.55vw,16px); }
+  .intro-grid:is([data-count="5"], [data-count="6"]) .intro-details { line-height: 1.1; }
+  .intro-grid:is([data-count="2"], [data-count="3"]) .intro-card {
+    min-height: 17svh; grid-template-rows: auto auto; align-content: center;
+  }
+}
+@media (max-height: 740px) and (max-width: 700px) {
+  .stage.race-intro { --gap: 5px; padding-block: 60px 6px; }
+  .race-intro .clock { margin-top: 4px; }
+  .race-intro .clock span { font-size: 15px; padding-block: 2px; }
+  .intro-grid:is([data-count="5"], [data-count="6"]) {
+    & .intro-owner { font-size: 12px; padding-top: 3px; }
+    & .intro-details { padding-bottom: 4px; }
+    & .intro-details h2 { font-size: 16px; }
+    & .intro-details p { font-size: 12px; }
+    & .intro-card .artwork { font-size: 41px; }
+  }
+}
+@media (max-height: 700px) and (min-width: 701px) {
+  .stage.race-intro { padding-block: 14px; --gap: 10px; }
+  .intro-card .artwork { font-size: 54px; }
+  .intro-details p, .intro-owner { font-size: 13px; }
+}
+@media (max-height: 630px) and (max-width: 480px) {
+  .stage.race-intro { width: calc(100% - 12px); --gap: 4px; padding-block: 61px 4px; }
+  .race-intro .eyebrow { display: none; }
+  .intro-grid:is([data-count="5"], [data-count="6"]) {
+    & .intro-card .artwork { font-size: 37px; margin: 2px; }
+    & .intro-owner { line-height: 1.05; padding-top: 2px; }
+    & .intro-details { padding: 0 3px 3px 0; }
+    & .intro-details h2 { font-size: 15px; }
+    & .intro-details span { margin-left: 3px; font-size: 10px; }
+    & .intro-details p { line-height: 1.08; }
+  }
+}
+@media (max-height: 510px) and (min-width: 640px) {
+  .stage.race-intro { padding-block: 12px; --gap: 7px; }
+  .race-intro .heading { font-size: 23px; }
+  .race-intro .eyebrow { font-size: 12px; }
+  .race-intro .clock { width: 40%; margin-top: 4px; }
+  .race-intro .clock span { font-size: 14px; padding: 2px 6px; min-width: 60px; }
+  .intro-grid { text-align: center; }
+  .intro-grid .intro-card {
+    width: calc((100% + var(--gap)) / var(--columns) - var(--gap));
+    display: block; border: 2px solid var(--ink); border-radius: 12px;
+  }
+  .intro-grid .intro-card .intro-owner { font-size: 12px; padding: 4px; background: var(--ink); color: white; }
+  .intro-owner b { color: #ffda32; }
+  .intro-grid .intro-card .artwork { float: left; font-size: 39px; margin: 4px; }
+  .intro-grid .intro-card .intro-details { padding: 4px 6px 8px; line-height: 1; }
+  .intro-grid .intro-card .intro-details h2 { font-size: 17px; }
+  .intro-details span { padding: 0 4px; margin: 3px; font-size: 11px; }
+  .intro-grid .intro-card .intro-details p { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .power-notice, .intro-card.entering { animation: none; }
+}

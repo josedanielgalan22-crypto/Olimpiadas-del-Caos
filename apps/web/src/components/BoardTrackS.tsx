@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeftRight, Skull, X } from "lucide-react";
 import { boards, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
-import type { Race } from "../store/room.js";
+import { playerLabel, type Race } from "../store/room.js";
 import type { Playback } from "../services/animationQueue.js";
 import { Artwork, athleteById } from "./AthleteCard.js";
 import { asPercent, places, tilePoint, viewBox } from "./trackLayout.js";
@@ -67,11 +67,11 @@ export function BoardTrackS({ race, players, playback }: {
           const theme = uiTheme.archetypes[athleteById(r.athleteId).archetype];
           return <div key={r.playerId} id={"runner-" + r.playerId} className={["token", crowded && "small", active && "active",
             r.isTripped && "tripped", shake && "shaken"].filter(Boolean).join(" ")}
-            aria-label={(owner?.name ?? "") + " · " + athleteById(r.athleteId).name + " · " + r.position}
+            aria-label={playerLabel(owner) + " · " + athleteById(r.athleteId).name + " · " + r.position}
             style={{ ...asPercent({ x, y }), zIndex: 8 - index, borderColor: playerColor(owner), backgroundColor: theme.bg }}>
             <Artwork id={r.athleteId}/>
             {r.isTripped && <span className="token-state" aria-label="Tropezado">💫</span>}
-            {attached && <span id={"runner-" + attached.playerId} className="attached" aria-label={"Garrapata pegada a " + owner?.name}>
+            {attached && <span id={"runner-" + attached.playerId} className="attached" aria-label={"Garrapata pegada a " + playerLabel(owner)}>
               <Artwork id={attached.athleteId}/>
             </span>}
             {r.finished && <span className="token-state">{r.finishRank}º</span>}
@@ -92,12 +92,12 @@ export function BoardTrackS({ race, players, playback }: {
     </div>
     {out.length > 0 && <aside className="retired">
       <strong><Skull size={17}/>Eliminados</strong>
-      {out.map(r => <div key={r.playerId}><Artwork id={r.athleteId}/>{player(r.playerId)?.name}</div>)}
+      {out.map(r => <div key={r.playerId}><Artwork id={r.athleteId}/>{playerLabel(player(r.playerId))}</div>)}
     </aside>}
     {detail !== null ? <div className="tile-detail" role="status">
       <b>{detail} {tile(detail).icon}</b>
       <span>{tile(detail).tooltip} {runners.filter(r => r.position === detail && !r.isEliminated)
-        .sort((a, b) => a.lastPositionSeq - b.lastPositionSeq).map(r => player(r.playerId)?.name).join(" · ")}</span>
+        .sort((a, b) => a.lastPositionSeq - b.lastPositionSeq).map(r => playerLabel(player(r.playerId))).join(" · ")}</span>
       <button onClick={() => show(null)} aria-label="Cerrar detalle"><X size={19}/></button>
     </div> : <div className="scroll-hint"><ArrowLeftRight size={16}/>Desliza la pista · Toca una casilla para ver su efecto</div>}
   </section>;

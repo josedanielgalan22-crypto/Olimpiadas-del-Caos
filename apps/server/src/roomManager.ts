@@ -3,7 +3,7 @@ import {
   createTournament, pendingAction, playerView, transition, type EngineEvent, type RngProvider,
   type TournamentAction, type TournamentState, type Transition,
 } from "@olimpiadas/engine";
-import { tournamentConfig, type LobbyPlayer, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
+import { teamNameSchema, tournamentConfig, type LobbyPlayer, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
 import { recordStats } from "./raceStats.js";
 import { CommandError, type Command } from "./commands.js";
 import { SessionTimers } from "./sessionTimers.js";
@@ -127,12 +127,14 @@ export class RoomManager {
 
   private join(connection: Connection, cmd: Extract<Command, { type: "CREATE_ROOM" | "JOIN_ROOM" }>, now: number) {
     if (this.connections.has(connection)) throw new CommandError("ALREADY_JOINED", "Ya tienes un asiento");
+    const teamName = teamNameSchema.parse(cmd.teamName ?? "");
     const room = cmd.type === "CREATE_ROOM" ? this.createRoom() : this.rooms.get(cmd.roomCode);
     if (room && !room.game && cmd.type === "JOIN_ROOM") this.expire(room, now);
     if (!room || !this.rooms.has(room.code)) throw new CommandError("ROOM_NOT_FOUND", "Sala inexistente");
     if (room.game || room.aborted) throw new CommandError("ROOM_CLOSED", "La partida ya ha comenzado");
     if (room.seats.size >= tournamentConfig.maxPlayers) throw new CommandError("ROOM_FULL", "La sala está llena");
     const player: LobbyPlayer = {
+      ...(teamName && { teamName }),
       playerId: randomUUID(), name: cmd.playerName, avatarId: cmd.avatarId, colorId: cmd.colorId,
       connected: true, isHost: !room.seats.size, lastInteractionAt: now, totalPoints: 0,
     };
@@ -195,6 +197,13 @@ export class RoomManager {
     }
     const before = room.game;
     switch (cmd.type) {
+      case "UPDATE_TEAM_NAME": {
+        if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo puedes cambiar en el lobby");
+        const teamName = teamNameSchema.parse(cmd.teamName);
+        if (teamName) seat.player.teamName = teamName;
+        else delete seat.player.teamName;
+        return sync(room);
+      }
       case "UPDATE_COSMETICS":
         if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo puedes cambiar en el lobby");
         seat.player.avatarId = cmd.avatarId;

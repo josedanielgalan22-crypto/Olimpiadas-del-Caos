@@ -78,9 +78,6 @@
 .race-feed button span { text-align: left; flex: 1; }
 .race-feed b { color: #ffdc4c; }
 .race-feed li { padding: 7px 15px; border-top: 1px solid #fff3; }
-.lineup-flash { pointer-events: none; position: fixed; top: 42%; padding: 14px 24px;
-  font: clamp(26px,4vw,48px) var(--display); color: var(--ink); background: #ffdb33; rotate: -4deg;
-  box-shadow: 0 6px var(--ink); border: 3px solid var(--ink); border-radius: 20px; z-index: 16; }
 .power-title { font: 24px var(--display); color: #5825c3; }
 .power-hook { margin-top: -14px; }
 .power-options { display: grid; width: 100%; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }

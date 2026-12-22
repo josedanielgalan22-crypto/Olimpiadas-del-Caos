@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Map, Maximize2 } from "lucide-react";
 import { uiTheme, type ActivePowerPrompt } from "@olimpiadas/shared";
-import type { RoomAt } from "../store/room.js";
+import { playerLabel, type RoomAt } from "../store/room.js";
 import { send, useReady } from "../store/gameStore.js";
 import { athleteById } from "./AthleteCard.js";
 import { Modal, Timer, useTimeLeft } from "./ui.js";
@@ -42,7 +42,7 @@ export function PowerPromptModal({ room, prompt }: {
         return <button className={"button " + (id === "NO" || id === "SKIP_POWER" ? "light" : "purple")}
           key={id} disabled={!ready || !left}
           onClick={() => send({ type: "SUBMIT_POWER_DECISION", promptId: prompt.promptId, decision: id })}>
-          {rival?.name ?? label}
+          {rival ? playerLabel(rival) : label}
         </button>;
       })}
     </div>

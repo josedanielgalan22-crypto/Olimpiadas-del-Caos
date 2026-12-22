@@ -3,7 +3,7 @@ import { Dices, RotateCcw, Trophy } from "lucide-react";
 import { tournamentConfig, uiTheme, type LobbyPlayer, type TournamentStats } from "@olimpiadas/shared";
 import { Avatar, Banner, Timer } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
-import type { RaceResult, RoomAt } from "../store/room.js";
+import { playerLabel, type RaceResult, type RoomAt } from "../store/room.js";
 
 export function scoreParts(result: RaceResult, stats: TournamentStats, id: string) {
   const total = result.points[id] ?? 0;
@@ -23,7 +23,7 @@ function Winners({ order, players, result }: { order: string[]; players: LobbyPl
       return <motion.li key={id} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}
         transition={{ delay: .12 * (2 - rank) }}>
         <Avatar player={player}/>
-        <strong>{player.name}</strong>
+        <strong title={playerLabel(player)}>{playerLabel(player)}</strong>
         <div><span>{medals[rank]}</span>{score} {score === 1 ? "pt" : "pts"}</div>
       </motion.li>;
     })}
@@ -47,7 +47,7 @@ export function RaceResults({ room }: { room: RoomAt<"RACE_RESULTS"> }) {
   const result = room.game.raceResults.at(-1)!;
   const next = result.raceNumber < tournamentConfig.races.length;
   const order = result.standings.filter(id => room.players.some(p => p.playerId === id));
-  const name = (id: string) => room.players.find(p => p.playerId === id)?.name;
+  const name = (id: string) => playerLabel(room.players.find(p => p.playerId === id));
   const tie = useGame(s => s.order);
   return <main className="stage results">
     <Banner tag={"Carrera " + result.raceNumber + " de 4"} title="Resultados de carrera"/>
@@ -87,7 +87,7 @@ export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }
       <table>
         <thead><tr><th>Clasificación</th>{raceResults.map(r => <th key={r.raceNumber}>C{r.raceNumber}</th>)}<th>Total</th></tr></thead>
         <tbody>{ranking.map((p, i) => <tr key={p.playerId}>
-          <th>{medals[i] ?? (i + 1) + "º"} {p.name}</th>
+          <th>{medals[i] ?? (i + 1) + "º"} {playerLabel(p)}</th>
           {raceResults.map(r => <td key={r.raceNumber}>{r.points[p.playerId]}</td>)}
           <td>{p.totalPoints}</td>
         </tr>)}</tbody>
@@ -98,7 +98,7 @@ export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }
             r.race.runners.find(a => a.playerId === p.playerId)?.bonusPoints ?? 0 :
             room.stats[r.raceNumber]?.[p.playerId]?.[key] ?? 0), 0));
           const max = Math.max(...totals);
-          const leaders = ranking.filter((_, i) => totals[i] === max).map(p => p.name);
+          const leaders = ranking.filter((_, i) => totals[i] === max).map(playerLabel);
           return <div key={key}><b>{label}</b>
             <span>{max ? leaders.join(" y ") + " · " + max : "Nadie · 0"}</span>
           </div>;

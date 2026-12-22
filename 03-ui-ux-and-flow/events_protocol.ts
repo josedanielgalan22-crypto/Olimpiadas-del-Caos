@@ -20,6 +20,7 @@ export type ExtendedGamePhase =
   | "DRAFT_2_PICKING"
   | "RACE_1_ORDER_ROLL"
   | "RACE_LINEUP_SELECT"
+  | "RACE_INTRO"
   | "RACE_ACTIVE"
   | "RACE_RESULTS"
   | "TOURNAMENT_PODIUM"
@@ -28,6 +29,7 @@ export type ExtendedGamePhase =
 export interface LobbyPlayer {
   playerId: string;
   name: string;
+  teamName?: string;
   isHost: boolean;
   avatarId: string;
   colorId: string;
@@ -75,8 +77,9 @@ export interface AnimationStep {
  * Comandos enviados desde el Cliente hacia el Servidor
  */
 export type ClientCommand =
-  | { type: "CREATE_ROOM"; playerName: string; avatarId: string; colorId: string }
-  | { type: "JOIN_ROOM"; roomCode: string; playerName: string; avatarId: string; colorId: string }
+  | { type: "CREATE_ROOM"; playerName: string; teamName?: string; avatarId: string; colorId: string }
+  | { type: "JOIN_ROOM"; roomCode: string; playerName: string; teamName?: string; avatarId: string; colorId: string }
+  | { type: "UPDATE_TEAM_NAME"; teamName: string }
   | { type: "UPDATE_COSMETICS"; avatarId: string; colorId: string }
   | { type: "START_MATCH" } // Solo host, requiere >= 2 jugadores
   | { type: "ROLL_ORDER_DICE" } // Pulsación manual (límite 20s)

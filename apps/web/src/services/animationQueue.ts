@@ -1,8 +1,11 @@
-import { stepDurationMs, uiTheme, type AnimationStep } from "@olimpiadas/shared";
+import { powerNoticeMs, stepDurationMs, uiTheme, type AnimationStep } from "@olimpiadas/shared";
 import type { Runner } from "../store/room.js";
+
+type PowerActivation = AnimationStep & { actorLabel?: string };
 
 export interface Playback {
   step: AnimationStep | null;
+  powerNotice?: PowerActivation;
   rolling?: boolean;
   runners: Runner[] | null;
   toasts: AnimationStep[];
@@ -15,6 +18,7 @@ export const idlePlayback: Playback = { step: null, runners: null, toasts: [], f
 
 interface Batch {
   steps: AnimationStep[];
+  labels?: Record<string, string>;
   before: Runner[];
   after: Runner[];
   originId: string;
@@ -29,7 +33,10 @@ export class AnimationQueue {
   private clock?: ReturnType<typeof setTimeout>;
   private expirations = new Set<ReturnType<typeof setTimeout>>();
 
-  constructor(private publish: (frame: Playback) => void) {}
+  private notices: PowerActivation[] = [];
+  private noticeTimer?: ReturnType<typeof setTimeout>;
+
+  constructor(private publish: (frame: Playback) => void, private onPower?: () => void) {}
 
   enqueue(batch: Batch) {
     if (!batch.steps.length) return;
@@ -39,6 +46,8 @@ export class AnimationQueue {
 
   clear() {
     clearTimeout(this.clock);
+    clearTimeout(this.noticeTimer);
+    this.notices = [];
     for (const id of this.expirations) clearTimeout(id);
     this.expirations.clear();
     this.batches = [];
@@ -103,7 +112,22 @@ export class AnimationQueue {
     this.clock = setTimeout(next, duration);
   }
 
+  // Los avisos esperan su turno sin detener los movimientos ni acortar los FX de la pista.
+  private nextNotice() {
+    const powerNotice = this.notices.shift();
+    this.update({ powerNotice });
+    if (!powerNotice) return;
+    this.noticeTimer = setTimeout(() => this.nextNotice(), powerNoticeMs);
+    this.onPower?.();
+  }
+
   private announce(step: AnimationStep) {
+    if (step.kind === "POWER_TRIGGERED") {
+      // Si un jugador sale antes de que llegue su aviso, conservar el nombre de la activación.
+      const actorLabel = this.batches[0]?.labels?.[step.actorPlayerId];
+      this.notices.push(actorLabel ? { ...step, actorLabel } : step);
+      if (!this.frame.powerNotice) this.nextNotice();
+    }
     const expiry = setTimeout(() => {
       this.expirations.delete(expiry);
       this.update({ toasts: this.frame.toasts.filter(t => t !== step) });

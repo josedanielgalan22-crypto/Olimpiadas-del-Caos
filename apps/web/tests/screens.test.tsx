@@ -5,7 +5,9 @@ import { Draft, Reveal } from "../src/screens/Draft.js";
 import { Order } from "../src/screens/Order.js";
 import { Lineup } from "../src/screens/Race.js";
 import { Stadium } from "../src/screens/Stadium.js";
-import { idlePlayback } from "../src/services/animationQueue.js";
+import { RaceIntro } from "../src/screens/RaceIntro.js";
+import { AnimationQueue, idlePlayback } from "../src/services/animationQueue.js";
+import { athletes } from "@olimpiadas/shared";
 import { useGame } from "../src/store/gameStore.js";
 import type { DraftRoom, OrderRoom, RevealRoom, RoomAt } from "../src/store/room.js";
 
@@ -31,6 +33,68 @@ const game = { raceResults: [], orderHistory: [], players: [a, b].map(({ playerI
   ({ playerId, team: [], usedAthleteIds: [] })) };
 
 afterEach(() => { useGame.setState(useGame.getInitialState(), true); });
+
+it.each([2, 3, 4, 5, 6])("presenta las %i elecciones con equipo opcional y tiempo restante", count => {
+  const players = Array.from({ length: count }, (_, i) =>
+    i === 0 ? { ...a, teamName: "Rayo" } : { ...b, playerId: String(i), teamName: "" });
+  const selected = athletes.slice(0, count);
+  const turnOrder = players.map(p => p.playerId);
+  const assignments = Object.fromEntries(turnOrder.map((id, i) => [id, selected[i]!.id]));
+  const room: RoomAt<"RACE_INTRO"> = {
+    ...base, players, phase: "RACE_INTRO", deadline: Date.now() + 2350,
+    game: { ...game, raceNumber: 3, turnOrder, assignments },
+  };
+  const html = renderToStaticMarkup(<RaceIntro room={room}/>);
+  expect(html).toContain("Ada de Rayo</b> ha elegido a:");
+  expect(html).toContain("Bea</b> ha elegido a:");
+  expect(html).toContain("3 s");
+  expect(html).not.toContain("Tirar dado");
+  for (const athlete of selected) {
+    expect(html).toContain("/assets/athletes/" + athlete.id + ".png");
+    expect(html).toContain(athlete.name);
+    expect(html).toContain(athlete.ttsSummary);
+  }
+});
+
+it("Stadium muestra una activación a la vez hasta agotar los 3 s de cada una", () => {
+  vi.useFakeTimers();
+  const room: RoomAt<"RACE_ACTIVE"> = {
+    ...base, phase: "RACE_ACTIVE", players: [{ ...a, teamName: "Rayo" }, b],
+    game: { ...game, race: {
+      boardId: "board_normal", raceNumber: 1, activePlayerId: "a", runners: [], isExtraTurn: false,
+      decidingPlayerId: null, pendingPrompt: null, mustStandUp: false,
+    } },
+  };
+  const powers = [
+    ["ath_02", "ACTIVO", "Ada de Rayo usa Paso de metrónomo"],
+    ["ath_04", "PASIVO", "Bea usa Nitro"],
+    ["ath_28", "REACCIÓN", "Ada de Rayo usa Envidia del seis"],
+  ] as const;
+  const queue = new AnimationQueue(playback => useGame.setState({ playback }));
+  const render = () => renderToStaticMarkup(<Stadium room={room}/>);
+  try {
+    queue.enqueue({ before: [], after: [], originId: "a", scores: {}, steps: powers.map(([athleteId], i) => ({
+      stepId: String(i), kind: "POWER_TRIGGERED", actorPlayerId: i === 1 ? "b" : "a",
+      athleteId, toastText: "Efecto " + i, feedText: "Crónica",
+    })) });
+    for (const [i, [id, kind, message]] of powers.entries()) {
+      vi.advanceTimersByTime(2999);
+      const html = render();
+      expect(html.match(/class="power-notice"/g)).toHaveLength(1);
+      expect(html).toContain(kind);
+      expect(html).toContain(message);
+      expect(html).toContain("Efecto " + i);
+      expect(html).toContain("/assets/athletes/" + id + ".png");
+      expect(html).not.toContain("Tirar dado");
+      vi.advanceTimersByTime(1);
+    }
+    expect(render()).not.toContain("power-notice");
+    expect(render()).toContain("Tirar dado");
+  } finally {
+    queue.clear();
+    vi.useRealTimers();
+  }
+});
 
 it("espera al fin de la cola para tirar, levantarse o decidir incluso si quedan menos de 3 segundos", () => {
   const active: RoomAt<"RACE_ACTIVE"> = {

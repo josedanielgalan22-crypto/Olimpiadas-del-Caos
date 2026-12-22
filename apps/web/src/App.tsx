@@ -8,6 +8,8 @@ import { Order } from "./screens/Order.js";
 import { Draft, Reveal } from "./screens/Draft.js";
 import { Aborted, Lineup } from "./screens/Race.js";
 import { Stadium } from "./screens/Stadium.js";
+import { RaceIntro } from "./screens/RaceIntro.js";
+import { unlockSounds } from "./services/audio.js";
 import { TournamentPodium } from "./screens/Results.js";
 import { send, useGame, useReady } from "./store/gameStore.js";
 import { unlockAudio } from "./services/tts.js";
@@ -25,6 +27,7 @@ function Screen({ room }: { room: Room | null }) {
     case "DRAFT_1_PICKING":
     case "DRAFT_2_PICKING": return <Draft room={room}/>;
     case "RACE_LINEUP_SELECT": return <Lineup room={room}/>;
+    case "RACE_INTRO": return <RaceIntro room={room}/>;
     case "MATCH_ABORTED": return <Aborted/>;
     case "RACE_ACTIVE":
     case "RACE_RESULTS": return <Stadium room={room}/>;
@@ -111,7 +114,7 @@ export function App() {
   const warning = useGame(s => s.warning);
   const phase = room?.phase;
   useEffect(() => { window.scrollTo(0, 0); }, [phase]);
-  const unlock = phase === "LOBBY" ? unlockAudio : undefined;
+  const unlock = phase === "LOBBY" ? unlockAudio : unlockSounds;
   return <div className={room ? "app playing" : "app"} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
     <div className="scene" aria-hidden/>
     <Toolbar key={room?.roomCode} room={room}/>
