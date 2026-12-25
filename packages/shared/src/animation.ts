@@ -2,6 +2,7 @@ import { uiTheme } from "./config.js";
 import type { AnimationStep } from "./types.js";
 
 export const raceIntroMs = 7_000;
+export const chaosSpinMs = 2_200;
 export const powerNoticeMs = 3_000;
 export const maxWalkMs = 2100;
 
@@ -13,6 +14,7 @@ export function moveDistance(step: AnimationStep) {
 export function stepDurationMs(step: AnimationStep) {
   const times = uiTheme.animationTimingsMs;
   switch (step.kind) {
+    case "CHAOS_ALERT": return chaosSpinMs;
     case "DICE_ROLLED": return times.diceRollSpin + times.diceResultHold;
     case "TILE_TRIGGERED": return times.tileEffectPause;
     case "RUNNER_MOVED":

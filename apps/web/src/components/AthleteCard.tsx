@@ -6,13 +6,13 @@ export function athleteById(id: string) {
   return athletes.find(a => a.id === id)!;
 }
 
-export function Artwork({ id }: { id: AthleteId }) {
+export function Artwork({ id, lazy }: { id: AthleteId; lazy?: boolean }) {
   const visual = uiTheme.athleteVisuals[id];
   const [failed, setFailed] = useState<AthleteId>();
   const [loaded, setLoaded] = useState<AthleteId>();
   return <div className="artwork" aria-hidden>
     <span style={{ visibility: loaded === id && failed !== id ? "hidden" : "visible" }}>{visual.emoji}</span>
-    {failed !== id && <img key={id} src={visual.assetPath} alt="" decoding="async"
+    {failed !== id && <img key={id} src={visual.assetPath} alt="" decoding="async" loading={lazy ? "lazy" : undefined}
       onLoad={() => setLoaded(id)} onError={() => setFailed(id)}/>}
   </div>;
 }

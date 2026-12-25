@@ -54,6 +54,12 @@ function sameWindow(before: TournamentState, after: TournamentState, action: Tou
 
 export class SessionTimers {
   deadline: Deadline | null = null;
+  chaosEndsAt = 0;
+  private chaosStartsAt = 0;
+  spinning(now: number) {
+    return this.chaosStartsAt <= now && now < this.chaosEndsAt;
+  }
+  private botTimes = new Map<string, number>();
   private readonly activity = new Map<string, Activity>();
   private readonly reservations = new Map<string, number>();
   private alarm?: ReturnType<typeof setTimeout>;
@@ -77,6 +83,7 @@ export class SessionTimers {
   }
 
   remove(playerId: string) {
+    this.botTimes.delete(playerId);
     this.activity.delete(playerId);
     this.reservations.delete(playerId);
   }
@@ -93,14 +100,19 @@ export class SessionTimers {
   }
 
   transition(before: TournamentState | null, after: TournamentState | null, action: TournamentAction | null,
-    now: number, steps: AnimationStep[] = []) {
+    now: number, steps: AnimationStep[] = [], botDelay?: (id: string) => number | undefined) {
     // Los lotes se reproducen en serie aunque una decisión o desempate se resuelva de inmediato.
     if (after?.phase !== "RACE_ACTIVE" && after?.phase !== "RACE_RESULTS") {
       this.playbackEndsAt = this.toastEndsAt = this.noticesEndAt = 0;
+      this.chaosEndsAt = 0;
     }
     for (const step of steps) {
-      const start = Math.max(now, this.playbackEndsAt);
+      const start = Math.max(now, this.playbackEndsAt, step.kind === "CHAOS_ALERT" ? this.noticesEndAt : 0);
       this.playbackEndsAt = start + stepDurationMs(step);
+      if (step.kind === "CHAOS_ALERT") {
+        this.chaosStartsAt = start;
+        this.chaosEndsAt = this.playbackEndsAt;
+      }
       // Los avisos se leen en serie mientras siguen avanzando las fichas.
       if (step.kind === "POWER_TRIGGERED") this.noticesEndAt = Math.max(start, this.noticesEndAt) + powerNoticeMs;
       this.toastEndsAt = start + uiTheme.animationTimingsMs.toastDuration;
@@ -119,6 +131,18 @@ export class SessionTimers {
       next.expiresAt = old.expiresAt;
     }
     this.deadline = next;
+    // Las elecciones simultáneas conservan su hora al recibir la respuesta de otro asiento.
+    const bots = new Map<string, number>();
+    const shared = before && after && action && sameWindow(before, after, action);
+    if (after && botDelay) for (const id of pendingAction(after)?.playerIds ?? []) {
+      const previous = shared ? this.botTimes.get(id) : undefined;
+      if (previous !== undefined) bots.set(id, previous);
+      else {
+        const delay = botDelay(id);
+        if (delay !== undefined) bots.set(id, opensAt + delay);
+      }
+    }
+    this.botTimes = bots;
     if (next) this.reservations.clear();
     // Congelar la inactividad conserva el tiempo acumulado y nunca simula una acción del jugador.
     this.running = interactive(after);
@@ -140,6 +164,10 @@ export class SessionTimers {
     }
   }
 
+  botDue(id: string, now: number) {
+    return (this.botTimes.get(id) ?? Infinity) <= now;
+  }
+
   due(now: number) {
     const warn: string[] = [];
     const kick: string[] = [];
@@ -156,13 +184,14 @@ export class SessionTimers {
         }
       }
     }
-    return { warn, kick, release };
+    const bots = [...this.botTimes].filter(([, until]) => now >= until).map(([id]) => id);
+    return { warn, kick, release, bots };
   }
 
   // Una sola alarma por sala. Reconectar, consultar el estado o enviar PING no cambia el vencimiento.
   schedule(now: number) {
     clearTimeout(this.alarm);
-    let at = Math.min(this.deadline?.expiresAt ?? Infinity, ...this.reservations.values());
+    let at = Math.min(this.deadline?.expiresAt ?? Infinity, ...this.reservations.values(), ...this.botTimes.values());
     if (this.running) {
       for (const clock of this.activity.values()) {
         if (clock.since === null) continue;
@@ -175,6 +204,7 @@ export class SessionTimers {
 
   dispose() {
     clearTimeout(this.alarm);
+    this.botTimes.clear();
     this.activity.clear();
     this.reservations.clear();
     this.deadline = null;

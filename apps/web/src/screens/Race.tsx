@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Flag, LockKeyhole } from "lucide-react";
-import { tournamentConfig, uiTheme, type AthleteId } from "@olimpiadas/shared";
+import { raceBoard, tournamentConfig, uiTheme, type AthleteId } from "@olimpiadas/shared";
 import { AthleteCard, athleteById } from "../components/AthleteCard.js";
 import { Banner, Timer } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
@@ -13,7 +13,8 @@ export function Lineup({ room }: { room: RoomAt<"RACE_LINEUP_SELECT"> }) {
   const [picked, setPicked] = useState<AthleteId>();
   const ready = useReady();
   const race = tournamentConfig.races[raceResults.length]!;
-  const board = race.boardId === "board_normal" ? "Clásico" : "Caos";
+  const { boardId, name } = raceBoard(race.raceNumber, room.settings?.circuit);
+  const board = boardId === "board_normal" ? "Clásico" : boardId === "board_chaos" ? "Caos" : name;
   const current = selection ?? picked;
   return <main className="stage">
     <Banner tag={"Carrera " + race.raceNumber + " · Tablero " + board}

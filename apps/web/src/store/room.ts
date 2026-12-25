@@ -1,6 +1,6 @@
 import type {
   ActivePowerPrompt, AthleteId, BoardId, ExtendedGamePhase, LobbyPlayer, RunnerPowerExtension,
-  RunnerState, ServerEvent, Totals, TournamentAward, TournamentStats,
+  RunnerState, ServerEvent, Totals, TournamentAward, TournamentStats, MatchSettings, ChaosEvent,
 } from "@olimpiadas/shared";
 
 export type EventOf<T extends ServerEvent["type"]> = Extract<ServerEvent, { type: T }>;
@@ -16,6 +16,7 @@ export type Runner = RunnerState & Pick<RunnerPowerExtension, "isEliminated" | "
 };
 
 export interface Race {
+  roundNumber?: number; chaosEvent?: ChaosEvent;
   raceNumber: number; boardId: BoardId; runners: Runner[];
   activePlayerId: string; isExtraTurn: boolean;
 }
@@ -61,6 +62,8 @@ type Stage =
   | { phase: "TOURNAMENT_PODIUM"; game: TournamentView & { podium: string[] } };
 
 export type Room = Stage & {
+  settings?: MatchSettings;
+  chaosEndsAt?: number;
   roomCode: string;
   players: LobbyPlayer[];
   self: LobbyPlayer;
@@ -78,14 +81,17 @@ export type RevealRoom = RoomAt<RevealPhase>;
 
 export function readRoom(event: EventOf<"ROOM_STATE_SYNC">) {
   const { phase, players, roomCode } = event;
-  const { selfId, sessionToken, expiresAt, serverTime, game, stats = {}, totals, awards, lastTurnRoll = null } = event.payload as {
+  const { selfId, sessionToken, expiresAt, serverTime, game, stats = {}, totals, awards, lastTurnRoll = null,
+    chaosEndsAt = 0, settings } = event.payload as {
+    settings?: MatchSettings; chaosEndsAt?: number;
     selfId: string; sessionToken?: string; serverTime: number; expiresAt: number | null; game: Stage["game"];
     stats?: TournamentStats; totals?: Room["totals"]; awards?: Room["awards"]; lastTurnRoll?: Room["lastTurnRoll"];
   };
   const self = players.find(p => p.playerId === selfId)!;
   // Convertir el vencimiento del servidor al reloj local sin asumir que ambos relojes coinciden.
   const deadline = expiresAt === null ? null : Date.now() + expiresAt - serverTime;
-  const room = { phase, players, roomCode, self, deadline, game, stats, totals, awards, lastTurnRoll } as Room;
+  const room = { phase, players, roomCode, self, deadline, game, stats, totals, awards, lastTurnRoll, settings,
+    chaosEndsAt: chaosEndsAt > serverTime ? Date.now() + chaosEndsAt - serverTime : undefined } as Room;
   return { room, sessionToken };
 }
 

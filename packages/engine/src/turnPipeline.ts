@@ -1,9 +1,9 @@
-import type { ActivePowerPrompt } from "@olimpiadas/shared";
+import { chaosEventIds, chaosEvents, type ActivePowerPrompt } from "@olimpiadas/shared";
 import { isActive, raceIsOver, type RaceState } from "./board.js";
 import type { TurnFrame } from "./powerContext.js";
 import { readDecision, type PowerDecision } from "./powerPrompt.js";
 import { PowerRuntime, definition, type TurnStep } from "./powerRuntime.js";
-import { rollDie, type RngProvider } from "./rng.js";
+import { choose, rollDie, type RngProvider } from "./rng.js";
 
 export type { PowerDecision, TurnStep };
 
@@ -32,7 +32,10 @@ function advance(runtime: PowerRuntime) {
   const { race, turn } = runtime;
   race.lastGlobalBaseRoll = turn.baseRoll;
   race.lastGlobalFinalMove = turn.calculatedMove;
-  if (!race.isExtraTurn) race.regularTurnIndex = race.runners.indexOf(runtime.actor);
+  if (!race.isExtraTurn) {
+    race.regularTurnIndex = race.runners.indexOf(runtime.actor);
+    race.roundPending = race.roundPending.filter(id => id !== race.activePlayerId);
+  }
   selectNextRunner(runtime);
   race.turn = frame(race, "ON_TURN_START");
 }
@@ -49,6 +52,18 @@ function selectNextRunner(runtime: PowerRuntime) {
       race.regularTurnIndex = (race.regularTurnIndex + 1) % race.runners.length;
     } while (!isActive(race.runners[race.regularTurnIndex]!));
     race.activePlayerId = race.runners[race.regularTurnIndex]!.playerId;
+    // Los extras no consumen plazas. Al volver al primer corredor ya atendido
+    // comienza una nueva vuelta, incluso si hubo bajas o llegadas a meta.
+    if (!race.roundPending.includes(race.activePlayerId)) {
+      race.roundNumber++;
+      race.roundPending = runtime.active.map(r => r.playerId);
+      delete race.chaosEvent;
+      if (race.chaosEnabled && race.roundNumber % 3 === 0) {
+        race.chaosEvent = choose(chaosEventIds, runtime.rng.chaos ?? runtime.rng);
+        runtime.step("CHAOS_ALERT", runtime.actor, chaosEvents[race.chaosEvent].name,
+          { chaosEvent: race.chaosEvent, roundNumber: race.roundNumber });
+      }
+    }
   }
 }
 
@@ -67,6 +82,9 @@ function modifyRoll(runtime: PowerRuntime) {
     runtime.invoke(call);
   }
   turn.calculatedMove = Math.max(0, turn.calculatedMove);
+  if (runtime.race.chaosEvent === "WIND" && turn.dice.length && turn.calculatedMove > 0) {
+    turn.calculatedMove++;
+  }
 }
 
 function closeRace(runtime: PowerRuntime) {
@@ -158,7 +176,7 @@ function run(
         if (!turn.skipRoll && !turn.rollRequested) break pipeline;
         const rollIndex = runtime.steps.length;
         if (!turn.skipRoll) {
-          turn.baseRoll = rollDie(rng);
+          turn.baseRoll = rollDie(rng, race.chaosEvent === "INVERTED");
           turn.calculatedMove = turn.baseRoll;
           turn.dice.push(turn.baseRoll);
         }
@@ -166,10 +184,13 @@ function run(
         if (turn.baseRoll !== null) {
           baseRoll = turn.baseRoll;
           // ROLL puede completar un segundo dado. El resultado precede a sus efectos.
-          const text = `Dado: ${turn.dice.join(", ")}`;
+          const inverted = race.chaosEvent === "INVERTED";
+          const faces = turn.dice.map(value => inverted ? 7 - value : value);
+          const text = "Dado: " + faces.join(", ") + (inverted ? " → " + turn.dice.join(", ") : "");
           runtime.steps.splice(rollIndex, 0, {
             kind: "DICE_ROLLED", actorPlayerId: actor.playerId, athleteId: actor.athleteId,
-            diceValues: [...turn.dice], toastText: text, feedText: `${definition(actor).name} · ${text}`,
+            diceValues: faces, ...(inverted && { effectiveDice: [...turn.dice] }),
+            toastText: text, feedText: `${definition(actor).name} · ${text}`,
           });
           runtime.fire("ON_OTHER_ROLL", others, actor);
           if (turn.stolen) turn.calculatedMove = 0;
@@ -196,6 +217,7 @@ function run(
       case "ON_LAND":
         if (turn.calculatedMove > 0) runtime.land();
         else if (definition(actor).scope === "SELF") runtime.fire("ON_LAND", [actor]);
+        if (race.chaosEvent === "WET" && turn.dice.includes(1) && !raceIsOver(race)) runtime.trip(actor);
         turn.stage = "END";
         break;
       case "END":
@@ -239,6 +261,7 @@ export function withdrawRunner(previous: RaceState, playerId: string, rng: RngPr
   const index = race.runners.findIndex(r => r.playerId === playerId);
   if (index < 0) throw new Error("Corredor desconocido");
   race.runners.splice(index, 1);
+  race.roundPending = race.roundPending.filter(id => id !== playerId);
   race.extraTurnQueue = race.extraTurnQueue.filter(id => id !== playerId);
   if (index <= race.regularTurnIndex) {
     race.regularTurnIndex = (race.regularTurnIndex + race.runners.length - 1) % race.runners.length;
@@ -276,6 +299,10 @@ export function withdrawRunner(previous: RaceState, playerId: string, rng: RngPr
       race.pendingPrompt = null;
     }
   }
-  if (race.turn && !race.pendingPrompt) return run(race, rng, nowMs, "CONTINUE");
+  if (race.turn && !race.pendingPrompt) {
+    const result = run(race, rng, nowMs, "CONTINUE");
+    result.steps.unshift(...runtime.steps);
+    return result;
+  }
   return { race, pendingPrompt: race.pendingPrompt, steps: runtime.steps, baseRoll: null, skipped: [], bonusPoints: 0 };
 }

@@ -4,7 +4,8 @@ import type { AnimationFxId, AthleteDefinition } from "./types.js";
 
 const text = z.string().min(1);
 const positiveInt = z.int().positive();
-const boardId = z.enum(["board_normal", "board_chaos"]);
+export const circuits = ["board_chaos", "board_ice", "board_mine", "board_turbo"] as const;
+const boardId = z.enum(["board_normal", ...circuits]);
 
 export const teamNameLimit = 24;
 export const teamNameSchema = z.string().trim().max(teamNameLimit).regex(/^[^\p{Cc}]*$/u);
@@ -56,8 +57,8 @@ const specialTile = z.discriminatedUnion("type", [
   z.strictObject({ index, type: z.literal("TRIP") }),
   z.strictObject({ index, type: z.literal("BONUS_PT"), value: z.literal(1), oneTimeOnly: z.boolean() }),
   z.strictObject({ index, type: z.literal("SWAP") }),
-  z.strictObject({ index: z.literal(23), type: z.literal("RESET_START"), targetIndex: z.literal(0) }),
-  z.strictObject({ index: z.literal(12), type: z.literal("WARP"), targetIndex: z.literal(18) }),
+  z.strictObject({ index, type: z.literal("RESET_START"), targetIndex: z.literal(0) }),
+  z.strictObject({ index, type: z.literal("WARP"), targetIndex: index }),
 ]);
 
 const board = z.strictObject({
@@ -68,23 +69,32 @@ const board = z.strictObject({
   maxTileTriggersPerTurn: z.literal(32),
   specialTiles: z.array(specialTile),
 }).refine(({ boardId, specialTiles }) => {
-  const expected = boardId === "board_normal" ? 0 : 14;
+  const expected = { board_normal: 0, board_chaos: 14, board_ice: 21, board_mine: 17, board_turbo: 19 }[boardId];
+  if (boardId === "board_chaos" && (!specialTiles.some(t => t.index === 23 && t.type === "RESET_START")
+    || !specialTiles.some(t => t.index === 12 && t.type === "WARP" && t.targetIndex === 18))) return false;
   return specialTiles.length === expected && new Set(specialTiles.map(tile => tile.index)).size === expected;
 }, "Cantidad o índices de casillas especiales incorrectos").refine(({ specialTiles }) => {
   const bonuses = new Set(specialTiles.filter(t =>
     ["BOOST", "BACK", "WARP", "BONUS_PT"].includes(t.type)).map(t => t.index));
   return specialTiles.every(tile => {
-    if (tile.type === "BOOST" || tile.type === "BACK") return !bonuses.has(tile.index + tile.value);
+    if (tile.type === "BOOST" || tile.type === "BACK") {
+      const end = tile.index + tile.value;
+      return end >= 0 && end <= 30 && !bonuses.has(end);
+    }
     return tile.type !== "WARP" || !bonuses.has(tile.targetIndex);
   });
 }, "Una casilla de desplazamiento no puede terminar en otro bonus");
 
+// Se puede validar por separado la rotación original o el catálogo ampliado.
 export const boardsSchema = z.strictObject({
-  boards: z.array(board).length(2).refine(
-    boards => new Set(boards.map(b => b.boardId)).size === 2,
-    "Los tableros deben tener identificadores distintos",
-  ),
+  boards: z.array(board).refine(boards => {
+    const ids = new Set(boards.map(b => b.boardId));
+    return ids.size === boards.length && ids.has("board_normal") && ids.has("board_chaos") &&
+      (ids.size === 2 || ids.size === boardId.options.length);
+  }, "Rotación o catálogo de circuitos incompleto o repetido"),
 });
+export const allBoardsSchema = boardsSchema.refine(data => data.boards.length === boardId.options.length,
+  "Faltan circuitos temáticos");
 
 const archetype = z.enum(["SPEED", "GAMBLE", "SABOTAGE", "TACTICAL", "REACTION", "SCORER"]);
 const hook = z.enum([

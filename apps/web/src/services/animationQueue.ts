@@ -1,10 +1,12 @@
-import { moveDistance, powerNoticeMs, stepDurationMs, uiTheme, type AnimationStep } from "@olimpiadas/shared";
+import { moveDistance, powerNoticeMs, stepDurationMs, uiTheme, type AnimationStep, type ChaosEvent } from "@olimpiadas/shared";
 import type { SoundCue } from "./audio.js";
 import type { Runner } from "../store/room.js";
 
 type PowerActivation = AnimationStep & { actorLabel?: string };
 
 export interface Playback {
+  chaosEvent?: ChaosEvent;
+  roundNumber?: number;
   step: AnimationStep | null;
   powerNotice?: PowerActivation;
   rolling?: boolean;
@@ -19,6 +21,8 @@ export interface Playback {
 export const idlePlayback: Playback = { step: null, runners: null, toasts: [], feed: [] };
 
 interface Batch {
+  chaosEvent?: ChaosEvent;
+  roundNumber?: number;
   steps: AnimationStep[];
   labels?: Record<string, string>;
   before: Runner[];
@@ -37,6 +41,7 @@ export class AnimationQueue {
 
   private notices: PowerActivation[] = [];
   private noticeTimer?: ReturnType<typeof setTimeout>;
+  private afterNotices?: () => void;
 
   constructor(private publish: (frame: Playback) => void, private onPower?: () => void,
     private sound?: (cue: SoundCue) => void) {}
@@ -50,6 +55,7 @@ export class AnimationQueue {
   clear() {
     clearTimeout(this.clock);
     clearTimeout(this.noticeTimer);
+    this.afterNotices = undefined;
     this.notices = [];
     for (const id of this.expirations) clearTimeout(id);
     this.expirations.clear();
@@ -66,7 +72,8 @@ export class AnimationQueue {
   private startBatch() {
     const next = this.batches[0];
     if (!next) return this.update({ runners: null, step: null, swapPartner: undefined, originId: undefined, scores: undefined });
-    this.frame = { ...this.frame, runners: next.before, originId: next.originId, scores: next.scores };
+    this.frame = { ...this.frame, runners: next.before, originId: next.originId, scores: next.scores,
+      chaosEvent: next.chaosEvent, roundNumber: next.roundNumber };
     this.play(next, 0);
   }
 
@@ -97,6 +104,21 @@ export class AnimationQueue {
         this.sound?.({ type: "result", values: step.diceValues ?? [] });
         this.clock = setTimeout(next, uiTheme.animationTimingsMs.diceResultHold);
       }, uiTheme.animationTimingsMs.diceRollSpin);
+      return;
+    }
+    if (kind === "CHAOS_ALERT") {
+      // Terminar los avisos ya encolados antes de cubrir la pista con la ruleta.
+      if (this.frame.powerNotice) {
+        this.afterNotices = () => this.play(batch, index);
+        this.update({ step: null });
+        return;
+      }
+      this.sound?.({ type: "chaos" });
+      this.update({ step, rolling: false, chaosEvent: step.chaosEvent, roundNumber: step.roundNumber });
+      this.clock = setTimeout(() => {
+        this.update({ feed: [step, ...this.frame.feed].slice(0, 5) });
+        next();
+      }, duration);
       return;
     }
     this.announce(step, partner);
@@ -154,7 +176,12 @@ export class AnimationQueue {
   private nextNotice() {
     const powerNotice = this.notices.shift();
     this.update({ powerNotice });
-    if (!powerNotice) return;
+    if (!powerNotice) {
+      const resume = this.afterNotices;
+      this.afterNotices = undefined;
+      resume?.();
+      return;
+    }
     this.noticeTimer = setTimeout(() => this.nextNotice(), powerNoticeMs);
     this.onPower?.();
   }

@@ -1,5 +1,5 @@
 import {
-  boards, tournamentConfig, type AthleteId, type BoardId, type RunnerState, type SpecialTile,
+  boardFor, tournamentConfig, type AthleteId, type BoardId, type RunnerState, type SpecialTile, type ChaosEvent,
   type ActivePowerPrompt, type RunnerPowerExtension,
 } from "@olimpiadas/shared";
 import type { TurnFrame } from "./powerContext.js";
@@ -15,6 +15,10 @@ export interface RaceState {
   activePlayerId: string;
   moveSequenceCounter: number;
   raceNumber: number;
+  roundNumber: number;
+  roundPending: string[];
+  chaosEnabled: boolean;
+  chaosEvent?: ChaosEvent;
   lastGlobalBaseRoll: number | null;
   lastGlobalFinalMove: number | null;
   isExtraTurn: boolean;
@@ -30,6 +34,7 @@ export function createRace(
   turnOrder: readonly string[],
   assignments: Record<string, AthleteId>,
   raceNumber = 1,
+  chaosEnabled = false,
 ): RaceState {
   const { minPlayers, maxPlayers } = tournamentConfig;
   if (turnOrder.length < minPlayers || turnOrder.length > maxPlayers ||
@@ -46,6 +51,7 @@ export function createRace(
   });
   return {
     boardId, runners, raceNumber, activePlayerId: turnOrder[0]!, moveSequenceCounter: 0,
+    roundNumber: 1, roundPending: [...turnOrder], chaosEnabled,
     lastGlobalBaseRoll: null, lastGlobalFinalMove: null, isExtraTurn: false,
     extraTurnQueue: [], regularTurnIndex: 0, turn: null, promptSequence: 0, pendingPrompt: null,
   };
@@ -89,7 +95,7 @@ export function applyMovements(race: RaceState, movements: readonly Movement[]):
   if (new Set(movements.map(m => m.playerId)).size !== movements.length) {
     throw new Error("Un desplazamiento simultáneo solo admite un destino por corredor");
   }
-  const board = boards.find(b => b.boardId === race.boardId)!;
+  const board = boardFor(race.boardId);
   const { runners } = race;
   let rank = runners.filter(r => r.finished).length;
   const crossings: Runner[] = [];
@@ -132,7 +138,7 @@ export function applyLanding(
   race: RaceState, runner: Runner, budget: { tileTriggersThisTurn: number },
   visited: Set<string>, effects: LandingEffects,
 ) {
-  const board = boards.find(b => b.boardId === race.boardId)!;
+  const board = boardFor(race.boardId);
   if (!isActive(runner) || raceIsOver(race) || budget.tileTriggersThisTurn >= board.maxTileTriggersPerTurn) return;
   const tile = board.specialTiles.find(t => t.index === runner.position);
   if (!tile) return;
@@ -150,9 +156,11 @@ export function applyLanding(
       return effects.move(tile.targetIndex, tile.type);
     case "TRIP":
       return effects.trip();
-    case "BONUS_PT":
-      runner.bonusPoints += tile.value;
-      return effects.award(tile.value);
+    case "BONUS_PT": {
+      const points = tile.value * (race.chaosEvent === "GOLD" ? 2 : 1);
+      runner.bonusPoints += points;
+      return effects.award(points);
+    }
     case "SWAP": {
       const ahead = race.runners.filter(r => isActive(r) && r.position > runner.position)
         .sort((a, b) => a.position - b.position || a.lastPositionSeq - b.lastPositionSeq)[0];

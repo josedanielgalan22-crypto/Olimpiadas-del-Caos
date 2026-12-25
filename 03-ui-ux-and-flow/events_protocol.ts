@@ -1,3 +1,5 @@
+import type { BotPersonality, ChaosEvent, MatchSettings } from "../packages/shared/src/config.js";
+
 export type AnimationFxId =
   | "FX_SPEED_BURST"
   | "FX_GAMBLE_SPARK"
@@ -27,6 +29,8 @@ export type ExtendedGamePhase =
   | "MATCH_ABORTED";
 
 export interface LobbyPlayer {
+  isBot?: boolean;
+  personality?: BotPersonality;
   playerId: string;
   name: string;
   teamName?: string;
@@ -52,6 +56,7 @@ export interface ActivePowerPrompt {
 export interface AnimationStep {
   stepId: string;
   kind:
+    | "CHAOS_ALERT"
     | "DICE_ROLLED"
     | "POWER_TRIGGERED"
     | "RUNNER_MOVED"
@@ -72,6 +77,9 @@ export interface AnimationStep {
   moveStyle?: "RESET_START" | "WARP" | "SWAP" | "SWAP_PARTNER";
   lastPositionSeq?: number;
   diceValues?: number[];
+  effectiveDice?: number[];
+  chaosEvent?: ChaosEvent;
+  roundNumber?: number;
   deltaPoints?: number;
   toastText: string;
   feedText: string;
@@ -81,6 +89,9 @@ export interface AnimationStep {
  * Comandos enviados desde el Cliente hacia el Servidor
  */
 export type ClientCommand =
+  | { type: "ADD_BOT"; personality: BotPersonality }
+  | { type: "REMOVE_BOT"; botId: string }
+  | ({ type: "SET_MATCH_SETTINGS" } & MatchSettings)
   | { type: "CREATE_ROOM"; playerName: string; teamName?: string; avatarId: string; colorId: string }
   | { type: "JOIN_ROOM"; roomCode: string; playerName: string; teamName?: string; avatarId: string; colorId: string }
   | { type: "UPDATE_TEAM_NAME"; teamName: string }

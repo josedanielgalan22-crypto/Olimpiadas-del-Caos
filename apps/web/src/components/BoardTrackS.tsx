@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeftRight, Skull, X } from "lucide-react";
-import { boards, moveDistance, stepDurationMs, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
+import { boardFor, moveDistance, stepDurationMs, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
 import { playerLabel, type Race } from "../store/room.js";
 import type { Playback } from "../services/animationQueue.js";
 import { scrollForGame } from "../services/activity.js";
@@ -15,7 +15,7 @@ export function playerColor(player?: LobbyPlayer) {
 export function BoardTrackS({ race, players, playback }: {
   race: Race; players: LobbyPlayer[]; playback: Playback;
 }) {
-  const board = boards.find(b => b.boardId === race.boardId)!;
+  const board = boardFor(race.boardId);
   const { step, toasts, originId } = playback;
   const runners = playback.runners ?? race.runners;
   const tokens = places(runners);
@@ -25,9 +25,16 @@ export function BoardTrackS({ race, players, playback }: {
   const current = step?.actorPlayerId ?? race.activePlayerId;
   const focus = tokens.find(p => p.runner.playerId === current || p.attached?.playerId === current)?.runner.position;
   const player = (id: string) => players.find(p => p.playerId === id);
-  const tile = (n: number) => uiTheme.tiles[n === board.startIndex ? "START" : n === board.finishIndex ? "FINISH" :
-    board.specialTiles.find(t => t.index === n)?.type ?? "NORMAL"];
-  const warp = board.specialTiles.find(t => t.type === "WARP");
+  const tile = (n: number) => {
+    const special = board.specialTiles.find(t => t.index === n);
+    if (special?.type === "WARP") return { ...uiTheme.tiles.WARP, label: "→ " + special.targetIndex,
+      tooltip: "Atajo portal: teletransporte directo desde la casilla " + n + " hasta la " + special.targetIndex + "." };
+    if (special?.type === "BONUS_PT" && (playback.runners ? playback.chaosEvent : race.chaosEvent) === "GOLD") {
+      return { ...uiTheme.tiles.BONUS_PT, label: "+2 PT", tooltip: "Fiebre del Oro · Sumas 2 puntos." };
+    }
+    return uiTheme.tiles[n === board.startIndex ? "START" : n === board.finishIndex ? "FINISH" : special?.type ?? "NORMAL"];
+  };
+  const portals = board.specialTiles.filter(t => t.type === "WARP");
   const movement = step?.kind === "RUNNER_MOVED" ? step : null;
   const moveMs = movement ? stepDurationMs(movement) / (movement.moveStyle ? 1 : moveDistance(movement))
     : uiTheme.animationTimingsMs.stepMovePerTile;
@@ -51,10 +58,15 @@ export function BoardTrackS({ race, players, playback }: {
           <path d="M60 82H1024C1110 82 1110 222 1024 222H76C-10 222 -10 362 76 362H1040"
             fill="none" stroke="#e9e3ff" strokeWidth="3" strokeDasharray="9 8"/>
           <path d="M1075 144l13 16 11 -16 M2 284l11 16 13 -16" stroke="#ffda40" strokeWidth="6" fill="none"/>
-          {warp && <g className="warp-line" stroke="#dfb3ff" strokeWidth="5" fill="none" strokeLinecap="round">
-            <path strokeDasharray="1 12" d={"M" + tilePoint(warp.index).x + " 195 Q605 84 " + tilePoint(warp.targetIndex).x + " 195"}/>
-            <path d="M262 171l-12 15 21 3"/>
-          </g>}
+          {portals.map(({ index, targetIndex }) => {
+            const a = tilePoint(index), b = tilePoint(targetIndex);
+            const direction = b.x > a.x ? 1 : -1;
+            return <g key={index} className="warp-line" stroke="#dfb3ff" strokeWidth="5" fill="none" strokeLinecap="round">
+              <path strokeDasharray="1 12" d={`M${a.x} ${a.y - 28} Q${(a.x + b.x)/2} ${a.y - 121} ${b.x} ${b.y - 28}`}/>
+              <path transform={`translate(${b.x - direction * 49} ${b.y - 42}) scale(${direction} 1)`}
+                d="M-12 -15L0 0L-21 -3"/>
+            </g>;
+          })}
         </svg>
         {Array.from({ length: board.finishIndex + 1 }, (_, n) => {
           const t = tile(n);

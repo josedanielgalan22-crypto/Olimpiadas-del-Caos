@@ -1,11 +1,11 @@
-import { athletes, boards, type AnimationStep, type BoardId, type RaceStats, type TournamentStats } from "@olimpiadas/shared";
+import { athletes, boardFor, type AnimationStep, type BoardId, type RaceStats, type TournamentStats } from "@olimpiadas/shared";
 
 const hostile = new Set<string>(athletes.filter(a => a.archetype === "SABOTAGE" ||
   ["TACTICAL_PULL_RIVAL", "REACTION_STEAL_ONE", "SCORER_ELIMINATE_ON_LAND"].includes(a.effectId)).map(a => a.id));
 
 // Contamos solo los eventos ya resueltos por el motor. Un escudo puede impedir un tropiezo.
 export function recordStats(stats: TournamentStats, race: { raceNumber: number; boardId: BoardId }, steps: AnimationStep[]) {
-  const board = boards.find(b => b.boardId === race.boardId)!;
+  const board = boardFor(race.boardId);
   const current = stats[race.raceNumber] ??= {};
   const row = (id: string): RaceStats => current[id] ??= { tilePoints: 0, trips: 0, eliminations: 0 };
   for (const step of steps) {
@@ -37,10 +37,11 @@ export function recordStats(stats: TournamentStats, race: { raceNumber: number; 
     }
     if (step.kind === "RUNNER_TRIPPED") player.trips++;
     if (step.kind === "RUNNER_ELIMINATED") player.eliminations += step.targetPlayerIds?.length ?? 0;
+    if (step.kind === "POINTS_AWARDED" && step.tileType === "BONUS_PT") player.tilePoints += step.deltaPoints ?? 0;
     if (step.kind === "TILE_TRIGGERED") {
       const tile = board.specialTiles.find(t => t.index === step.fromTile);
       if (tile?.type === "RESET_START") player.bombs = (player.bombs ?? 0) + 1;
-      if (tile?.type === "BONUS_PT") player.tilePoints += tile.value;
+      if (!step.tileType && tile?.type === "BONUS_PT") player.tilePoints += tile.value;
     }
   }
 }

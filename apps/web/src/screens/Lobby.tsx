@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Check, Crown, Play, UsersRound } from "lucide-react";
+import { Check, Crown, Play, UsersRound, X } from "lucide-react";
+import { AddBot, MatchOptions } from "../components/MatchOptions.js";
+import { BestiaryButton } from "../components/Bestiary.js";
 import { uiTheme } from "@olimpiadas/shared";
 import { Avatar, Banner, TeamField } from "../components/ui.js";
 import { send, useReady } from "../store/gameStore.js";
 import { playerLabel, type Room } from "../store/room.js";
 
-export function Lobby({ room: { self, players } }: { room: Room }) {
+export function Lobby({ room: { self, players, settings } }: { room: Room }) {
   const { avatars, colors } = uiTheme.lobbyCosmetics;
   const connected = players.filter(p => p.connected).length;
   const ready = useReady();
@@ -16,7 +18,7 @@ export function Lobby({ room: { self, players } }: { room: Room }) {
     send({ type: "UPDATE_COSMETICS", avatarId, colorId });
   }
   return <main className="stage narrow">
-    <Banner tag="Antes de competir" title="Sala de espera"/>
+    <Banner tag="Antes de competir" title="Sala de espera"><BestiaryButton/></Banner>
     <section className="panel lobby-panel">
       <div className="lobby-columns">
         <div>
@@ -26,11 +28,14 @@ export function Lobby({ room: { self, players } }: { room: Room }) {
               <Avatar player={p}/>
               <div className="min-w-0 flex-1">
                 <strong className="block break-words">{playerLabel(p)}</strong>
-                <small>{p.connected ? (p.playerId === self.playerId ? "Tú" : "En línea") : "Desconectado"}</small>
+                <small>{p.isBot ? "🤖 " + p.personality : p.connected ? (p.playerId === self.playerId ? "Tú" : "En línea") : "Desconectado"}</small>
               </div>
               {p.isHost && <Crown aria-label="Anfitrión" color="#91540c" fill="#ffcf24"/>}
+              {self.isHost && p.isBot && <button className="remove-bot" disabled={!ready} aria-label={"Quitar a " + p.name}
+                onClick={() => send({ type: "REMOVE_BOT", botId: p.playerId })}><X size={18}/></button>}
             </li>)}
           </ul>
+          {self.isHost && players.length < 6 && <AddBot/>}
           {players.length < 6 && <p className="muted mt-4">Comparte el código de la sala para invitar a tus amigos.</p>}
         </div>
         <div className="cosmetics">
@@ -58,6 +63,7 @@ export function Lobby({ room: { self, players } }: { room: Room }) {
           </div>
         </div>
       </div>
+      <MatchOptions host={self.isHost} settings={settings}/>
       {self.isHost && <button className="button gold mx-auto mt-6" disabled={!ready || connected < 2 || changed}
         onClick={() => send({ type: "START_MATCH" })}><Play fill="currentColor"/>Iniciar Partida</button>}
       {(!self.isHost || connected < 2) && <p className="mt-4 text-center muted">

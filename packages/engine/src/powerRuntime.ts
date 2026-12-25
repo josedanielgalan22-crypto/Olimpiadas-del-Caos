@@ -1,4 +1,4 @@
-import { boards, uiTheme, type AnimationStep, type PowerHook } from "@olimpiadas/shared";
+import { boardFor, uiTheme, type AnimationStep, type PowerHook } from "@olimpiadas/shared";
 import { applyLanding, applyMovements, isActive, raceIsOver, type RaceState, type Runner } from "./board.js";
 import type { Invocation, PowerContext, TurnFrame } from "./powerContext.js";
 import { openPrompt } from "./powerPrompt.js";
@@ -71,7 +71,7 @@ export class PowerRuntime {
     const api: PowerContext = {
       owner, actor, race, turn, params, active, rivals, leader, rng: this.rng,
       target: targetId ? this.runner(targetId) : undefined,
-      tile: boards.find(b => b.boardId === race.boardId)!.specialTiles.find(t => t.index === owner.position),
+      tile: boardFor(race.boardId).specialTiles.find(t => t.index === owner.position),
       num(key) {
         const value = params[key];
         if (typeof value !== "number") throw new Error(`Parámetro inválido ${effectId}.${key}`);
@@ -130,7 +130,7 @@ export class PowerRuntime {
     }
   }
 
-  private trip(runner: Runner) {
+  trip(runner: Runner) {
     if (!isActive(runner) || runner.isTripped) return;
     if (immuneToTrip(runner)) {
       this.fx(runner, "Tropiezo bloqueado");
@@ -274,7 +274,8 @@ export class PowerRuntime {
         },
         swap: other => this.swap(actor, other),
         trip: () => this.trip(actor),
-        award: deltaPoints => this.step("POINTS_AWARDED", actor, "+1 punto", { deltaPoints }),
+        award: deltaPoints => this.step("POINTS_AWARDED", actor, deltaPoints === 1 ? "+1 punto" : "+2 puntos",
+          { deltaPoints, tileType: "BONUS_PT" }),
       });
     } finally {
       this.chain = parent;

@@ -1,9 +1,10 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
-  createTournament, pendingAction, playerView, selectAwards, tournamentTotals, transition, type EngineEvent, type RngProvider,
+  createRngProvider, createTournament, pendingAction, playerView, selectAwards, tournamentTotals, transition, type EngineEvent, type RngProvider,
   type TournamentAction, type TournamentState, type Transition,
 } from "@olimpiadas/engine";
-import { teamNameSchema, tournamentConfig, type LobbyPlayer, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
+import { teamNameSchema, tournamentConfig, type LobbyPlayer, type MatchSettings, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
+import { botAction, makeBot } from "./bots.js";
 import { recordStats } from "./raceStats.js";
 import { CommandError, type Command } from "./commands.js";
 import { SessionTimers } from "./sessionTimers.js";
@@ -15,11 +16,13 @@ export interface Connection {
 
 interface Seat {
   player: LobbyPlayer;
-  sessionToken: string;
+  sessionToken?: string;
   connection: Connection | null;
 }
 
 interface Room {
+  settings: MatchSettings;
+  rng: RngProvider;
   code: string;
   seats: Map<string, Seat>;
   timers: SessionTimers;
@@ -35,6 +38,14 @@ const abortEvent = {
 } as const;
 
 const defaultRng: RngProvider = { randomInt: (min, max) => randomInt(min, max + 1) };
+
+// Un flujo por sala. La ruleta no cambia los resultados del dado ni el orden del draft.
+export function seededChaos(seed: number) {
+  return createRngProvider(() => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
+}
 
 function generateCode() {
   return Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join("");
@@ -104,6 +115,7 @@ function sync(room: Room, initial?: Seat, recipients: Iterable<Seat> = room.seat
         selfId, ...(initial === seat && { sessionToken: seat.sessionToken }),
         game: visibleGame(room.game, selfId), expiresAt: room.timers.deadline?.expiresAt ?? null,
         serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats, totals, awards,
+        settings: room.settings, chaosEndsAt: room.timers.chaosEndsAt,
         afkSecondsRemaining: room.timers.warning(selfId, Date.now()) ?? null,
       },
     });
@@ -120,6 +132,9 @@ export class RoomManager {
     let code = generateCode();
     while (this.rooms.has(code)) code = generateCode();
     const room: Room = {
+      settings: { circuit: "board_chaos", chaosEnabled: true },
+      rng: { randomInt: (min, max) => this.rng.randomInt(min, max),
+        chaos: this.rng.chaos ?? (this.rng === defaultRng ? seededChaos(randomInt(2 ** 32)) : this.rng) },
       code, seats: new Map(), game: null, aborted: false, lastTurnRoll: null, stats: {},
       timers: new SessionTimers(() => this.expire(room, Date.now())),
     };
@@ -151,7 +166,7 @@ export class RoomManager {
     const now = Date.now();
     const room = this.rooms.get(code);
     if (room) this.expire(room, now);
-    const seat = room && [...room.seats.values()].find(s => s.sessionToken === token);
+    const seat = room && [...room.seats.values()].find(s => !s.player.isBot && s.sessionToken === token);
     if (!room || !seat || seat.connection || this.connections.has(connection)) {
       throw new CommandError("INVALID_SESSION", "Sesión inexistente, caducada o ya conectada");
     }
@@ -197,11 +212,29 @@ export class RoomManager {
       return;
     }
     if (expired) throw new CommandError("ACTION_EXPIRED", "La acción ha caducado");
-    if ((cmd.type === "START_MATCH" || cmd.type === "SKIP_DRAFT_REVEAL" || cmd.type === "REQUEST_REMATCH") && !isHost) {
+    if (["START_MATCH", "SKIP_DRAFT_REVEAL", "REQUEST_REMATCH", "ADD_BOT", "REMOVE_BOT", "SET_MATCH_SETTINGS"]
+      .includes(cmd.type) && !isHost) {
       throw new CommandError("HOST_ONLY", "Solo puede hacerlo el anfitrión");
     }
     const before = room.game;
     switch (cmd.type) {
+      case "SET_MATCH_SETTINGS":
+      case "ADD_BOT":
+      case "REMOVE_BOT": {
+        if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo se puede configurar en el lobby");
+        if (cmd.type === "SET_MATCH_SETTINGS") {
+          room.settings = { circuit: cmd.circuit, chaosEnabled: cmd.chaosEnabled };
+        } else if (cmd.type === "ADD_BOT") {
+          if (room.seats.size >= tournamentConfig.maxPlayers) throw new CommandError("ROOM_FULL", "La sala está llena");
+          const bot = makeBot(Array.from(room.seats.values(), s => s.player), randomUUID(), cmd.personality, now);
+          room.seats.set(bot.playerId, { player: bot, connection: null });
+        } else {
+          if (!room.seats.get(cmd.botId)?.player.isBot) throw new CommandError("INVALID_BOT", "Bot inexistente");
+          room.seats.delete(cmd.botId);
+        }
+        this.interact(room, seat, now);
+        return sync(room);
+      }
       case "UPDATE_TEAM_NAME": {
         if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo puedes cambiar en el lobby");
         const teamName = teamNameSchema.parse(cmd.teamName);
@@ -218,12 +251,12 @@ export class RoomManager {
         return sync(room);
       case "START_MATCH": {
         if (before || room.aborted) throw new CommandError("INVALID_PHASE", "La partida ya ha comenzado");
-        if ([...room.seats.values()].filter(s => s.connection).length < tournamentConfig.minPlayers) {
+        if ([...room.seats.values()].filter(s => s.connection || s.player.isBot).length < tournamentConfig.minPlayers) {
           throw new CommandError("NOT_ENOUGH_PLAYERS", "Se necesitan al menos dos jugadores conectados");
         }
-        const lobby = createTournament([...room.seats.keys()], playerId);
+        const lobby = createTournament([...room.seats.keys()], playerId, room.settings);
         this.interact(room, seat, now);
-        return this.commit(room, transition(lobby, { type: cmd.type, playerId }, this.rng, now), null, now);
+        return this.commit(room, transition(lobby, { type: cmd.type, playerId }, room.rng, now), null, now);
       }
       case "REQUEST_REMATCH":
         if (before?.phase !== "TOURNAMENT_PODIUM") throw new CommandError("INVALID_PHASE", "El torneo no ha terminado");
@@ -234,7 +267,7 @@ export class RoomManager {
         this.interact(room, seat, now);
         for (const { player } of room.seats.values()) {
           player.totalPoints = 0;
-          room.timers.reset(player.playerId, now);
+          if (!player.isBot) room.timers.reset(player.playerId, now);
         }
         room.timers.schedule(now);
         return sync(room);
@@ -242,7 +275,10 @@ export class RoomManager {
         if (!before) throw new CommandError("INVALID_PHASE", "No hay una partida activa");
         // El motor comprueba fase, turno, carta disponible y dueño del prompt antes de aceptar.
         const action = { ...cmd, playerId };
-        const result = transition(before, action, this.rng, now);
+        if (room.timers.spinning(now) && before.phase === "RACE_ACTIVE") {
+          throw new CommandError("CHAOS_SPIN", "La ruleta sigue girando");
+        }
+        const result = transition(before, action, room.rng, now);
         if (cmd.type === "ROLL_ORDER_DICE" && "dice" in before && before.dice) {
           // La última tirada ya se ha trasladado de pendingRolls al resultado de la ronda.
           const completed = result.serverEvents.find(e => e.type === "ORDER_ROLL_RESULT");
@@ -268,7 +304,8 @@ export class RoomManager {
     room.game = result.state;
     const race = room.game.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)?.race;
     if (race && result.animationSteps.length) recordStats(room.stats, race, result.animationSteps);
-    room.timers.transition(before, room.game, action, now, result.animationSteps);
+    room.timers.transition(before, room.game, action, now, result.animationSteps,
+      id => room.seats.get(id)?.player.isBot ? room.rng.randomInt(800, 1200) : undefined);
     // El motor valida también expiresAt. La vista privada y la reanudación deben usar el mismo reloj.
     if (room.game.phase === "RACE_ACTIVE" && room.game.race.pendingPrompt && room.timers.deadline) {
       const { race } = room.game;
@@ -278,7 +315,7 @@ export class RoomManager {
     for (const player of room.game.players) {
       const seat = room.seats.get(player.playerId)!;
       seat.player.totalPoints = player.totalPoints;
-      if (!seat.connection) room.timers.reserveOfflineSeat(player.playerId, now);
+      if (!seat.connection && !seat.player.isBot) room.timers.reserveOfflineSeat(player.playerId, now);
     }
     if (before?.phase !== room.game.phase) room.lastTurnRoll = null;
     for (const event of result.serverEvents) {
@@ -297,11 +334,12 @@ export class RoomManager {
   private leave(room: Room, seat: Seat, afk: boolean, now: number) {
     const { playerId, name: playerName, isHost } = seat.player;
     const remaining = [...room.seats.values()].filter(s => s !== seat);
-    const host = isHost ? remaining.find(s => s.connection) ?? remaining[0] : remaining.find(s => s.player.isHost);
+    const humans = remaining.filter(s => !s.player.isBot);
+    const host = isHost ? humans.find(s => s.connection) ?? humans[0] : humans.find(s => s.player.isHost);
     const before = room.game;
     const remove = { type: "REMOVE_PLAYER", playerId, hostId: host?.player.playerId ?? "" } as const;
-    const result = before && remaining.length >= tournamentConfig.minPlayers
-      ? transition(before, remove, this.rng, now) : null;
+    const result = before && humans.length && remaining.length >= tournamentConfig.minPlayers
+      ? transition(before, remove, room.rng, now) : null;
 
     broadcast(room, { type: afk ? "PLAYER_KICKED_AFK" : "PLAYER_LEFT", playerId, playerName });
     room.seats.delete(playerId);
@@ -310,8 +348,10 @@ export class RoomManager {
     if (connection) this.connections.delete(connection);
     seat.connection = null;
     if (afk) connection?.disconnect();
-    if (!remaining.length) {
+    if (!humans.length) {
       room.timers.dispose();
+      room.seats.clear();
+      room.game = null;
       this.rooms.delete(room.code);
       return;
     }
@@ -338,7 +378,7 @@ export class RoomManager {
   }
 
   private expire(room: Room, now: number) {
-    const { warn, kick, release } = room.timers.due(now);
+    const { warn, kick, release, bots } = room.timers.due(now);
     for (const id of release) {
       const seat = room.seats.get(id);
       if (seat && !seat.connection) this.leave(room, seat, false, now);
@@ -353,8 +393,14 @@ export class RoomManager {
     }
     const deadline = room.timers.deadline;
     if (deadline && now >= deadline.expiresAt && room.game) {
-      this.commit(room, transition(room.game, deadline.action, this.rng, now), deadline.action, now);
+      this.commit(room, transition(room.game, deadline.action, room.rng, now), deadline.action, now);
       return true;
+    }
+    for (const id of bots) {
+      const bot = room.seats.get(id)?.player;
+      if (!room.game || !bot?.isBot || !room.timers.botDue(id, now)) continue;
+      const action = botAction(room.game, bot, room.rng);
+      if (action) this.commit(room, transition(room.game, action, room.rng, now), action, now);
     }
     room.timers.schedule(now);
     return false;

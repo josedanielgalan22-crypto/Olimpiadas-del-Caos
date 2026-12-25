@@ -1,6 +1,8 @@
 import { tournamentConfig } from "@olimpiadas/shared";
 
 export interface RngProvider {
+  /** Flujo opcional independiente para la ruleta, sin consumir dados ni sorteos de draft. */
+  chaos?: RngProvider;
   /** Ambos límites están incluidos. */
   randomInt(min: number, max: number): number;
 }
@@ -23,8 +25,9 @@ export function randomInt(rng: RngProvider, min: number, max: number): number {
   return value;
 }
 
-export function rollDie(rng: RngProvider): number {
-  return randomInt(rng, 1, tournamentConfig.diceSides);
+export function rollDie(rng: RngProvider, inverted = false): number {
+  const face = randomInt(rng, 1, tournamentConfig.diceSides);
+  return inverted ? 7 - face : face;
 }
 
 export function choose<T>(items: readonly T[], rng: RngProvider): T {

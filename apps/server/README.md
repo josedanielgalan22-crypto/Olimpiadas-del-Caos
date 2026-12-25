@@ -10,6 +10,15 @@ En desarrollo, `npm run dev` levanta ambos servicios. Desde el móvil, abre la U
 
 ## Contrato de Socket.io
 
+- En el lobby, el anfitrión puede usar `ADD_BOT` con `personality` (`KAMIKAZE`, `SABOTEADOR` o `ESTRATEGA`),
+  `REMOVE_BOT` con `botId` y `SET_MATCH_SETTINGS` con `circuit` y `chaosEnabled`.
+  Cada sincronización incluye `payload.settings`. Los bots comparten la alarma de la sala y carecen de credenciales
+  y reloj AFK. Al salir el último humano se destruye la sala. Una desconexión temporal conserva la reserva.
+- La ruleta usa un generador con semilla independiente por sala. El paso `CHAOS_ALERT` dura 2200 ms.
+  `payload.chaosEndsAt` indica el vencimiento en el reloj del servidor. `game.race.roundNumber` y
+  `game.race.chaosEvent` identifican la ronda y su efecto incluso tras reconectar.
+  El motor sin configuración mantiene la rotación original y desactiva los eventos.
+
 - El cliente envía un `ClientCommand` por `command`. La respuesta opcional al comando es
   `{ ok: true }` o `{ ok: false, code }`. El servidor emite los `ServerEvent` por `event`,
   incluidos los errores `ERROR_NOTICE`.

@@ -36,8 +36,8 @@ export const gamble = {
     },
   },
   GAMBLE_TWO_DICE_DOUBLES_TRIP: {
-    ROLL({ turn, rng, fx }) {
-      const other = rollDie(rng);
+    ROLL({ turn, rng, race, fx }) {
+      const other = rollDie(rng, race.chaosEvent === "INVERTED");
       turn.dice.push(other);
       turn.baseRoll = Math.max(other, turn.baseRoll!);
       turn.calculatedMove = turn.dice[0] === other ? 0 : turn.baseRoll;

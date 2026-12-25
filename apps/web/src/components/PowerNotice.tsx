@@ -2,7 +2,7 @@ import { powerNoticeMs, uiTheme, type AnimationStep, type AthleteId } from "@oli
 import { Artwork, athleteById } from "./AthleteCard.js";
 
 // El catálogo identifica las habilidades por efecto, sin título de presentación.
-const powerNames: Record<AthleteId, string> = {
+export const powerNames: Record<AthleteId, string> = {
   ath_01: "Sprint y siesta", ath_02: "Paso de metrónomo", ath_03: "Salto kamikaze",
   ath_04: "Nitro", ath_05: "Segunda tirada", ath_06: "Patinete",
   ath_07: "Predicción del dado", ath_08: "Oráculo", ath_09: "Doble o nada",
@@ -17,11 +17,15 @@ const powerNames: Record<AthleteId, string> = {
   ath_34: "Renacer", ath_35: "Colección de hitos", ath_36: "Bronce extra",
 };
 
+export function powerType(athlete: ReturnType<typeof athleteById>) {
+  return athlete.archetype === "REACTION" ? "REACCIÓN" : athlete.requiresInput ? "ACTIVO" : "PASIVO";
+}
+
 export function PowerNotice({ step, actor }: { step: AnimationStep; actor: string }) {
   const athlete = step.athleteId && athleteById(step.athleteId);
   if (!athlete) return null;
   const theme = uiTheme.archetypes[athlete.archetype];
-  const type = athlete.archetype === "REACTION" ? "REACCIÓN" : athlete.requiresInput ? "ACTIVO" : "PASIVO";
+  const type = powerType(athlete);
   return <aside role="status" className="power-notice"
     style={{ animationDuration: powerNoticeMs + "ms", borderColor: theme.color }}>
     <div style={{ backgroundColor: theme.bg }}><Artwork id={athlete.id}/></div>

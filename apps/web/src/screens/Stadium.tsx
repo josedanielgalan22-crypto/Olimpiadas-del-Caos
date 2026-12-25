@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { ChevronDown, Dices, PersonStanding, Radio, ScrollText, Zap } from "lucide-react";
-import { boards, tournamentConfig, uiTheme, type AnimationStep } from "@olimpiadas/shared";
+import { boardFor, chaosEvents, tournamentConfig, uiTheme, type AnimationStep } from "@olimpiadas/shared";
+import { ChaosWheel } from "../components/ChaosWheel.js";
 import { BoardTrackS, playerColor } from "../components/BoardTrackS.js";
 import { DiceRoller } from "../components/DiceRoller.js";
 import { Artwork, athleteById } from "../components/AthleteCard.js";
@@ -28,6 +29,9 @@ function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
   const { activePlayerId, decidingPlayerId, isExtraTurn, pendingPrompt, mustStandUp } = room.game.race;
   const ready = useReady();
   const left = useTimeLeft(room.deadline);
+  if (room.chaosEndsAt && Date.now() < room.chaosEndsAt) {
+    return <div className="turn-bar watching">Alerta de Caos · Preparando la ronda…</div>;
+  }
   const turn = decidingPlayerId ?? activePlayerId;
   const mine = turn === room.self.playerId;
   const name = playerLabel(room.players.find(p => p.playerId === turn));
@@ -61,16 +65,23 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
   const step = playback.step ?? powerNotice;
   if (room.phase === "RACE_RESULTS" && !step && !playback.toasts.length) return <RaceResults room={room}/>;
   const race = room.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)!.race;
-  const board = boards.find(b => b.boardId === race.boardId)!;
+  const board = boardFor(race.boardId);
+  const round = (playback.runners ? playback.roundNumber : race.roundNumber) ?? 1;
+  const event = playback.runners ? playback.chaosEvent : race.chaosEvent;
+  const spinning = step?.kind === "CHAOS_ALERT";
   const config = tournamentConfig.races[race.raceNumber - 1]!;
   const runners = playback.runners ?? race.runners;
   const actor = room.players.find(p => p.playerId === step?.actorPlayerId);
-  return <main className="stage stadium">
+  return <main className="stage stadium" data-circuit={race.boardId}>
     <header className="live-heading">
       <div><Radio size={16}/> Carrera {race.raceNumber} / {tournamentConfig.races.length}</div>
       <h1 className="heading">{board.name}</h1>
       <small>🥇 {config.points.first} pts　🥈 {config.points.second} {config.points.second === 1 ? "pt" : "pts"}</small>
     </header>
+    {event && !spinning && <div className="chaos-chip">
+      <strong>{chaosEvents[event].icon} R{round} · {chaosEvents[event].name}</strong>
+      <span>{chaosEvents[event].description}</span>
+    </div>}
     <ol className="scoreboard" aria-label="Turnos y puntos del torneo">
       {runners.map(r => {
         const p = room.players.find(p => p.playerId === r.playerId);
@@ -94,11 +105,13 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
     {step ? <div className="turn-bar watching">
       <strong className="truncate">{playerLabel(actor)}</strong>
       {step.kind === "DICE_ROLLED" && step.diceValues?.length ?
-        <DiceRoller key={step.stepId} values={step.diceValues} rolling={rolling}/> :
-        <span>{step.toastText}</span>}
+        <><DiceRoller key={step.stepId} values={step.diceValues} rolling={rolling}/>
+          {!rolling && step.effectiveDice && <b>→ {step.effectiveDice.join(", ")}</b>}</> :
+        <span>{spinning ? "Alerta de Caos" : step.toastText}</span>}
     </div> : room.phase === "RACE_ACTIVE" ? <TurnBar room={room}/> :
       <div className="finish-banner">¡Meta!<TieBreak room={room}/></div>}
     <Feed steps={playback.feed}/>
+    {spinning && event && <ChaosWheel event={event} round={round}/>}
     {powerNotice && <PowerNotice key={powerNotice.stepId} step={powerNotice}
       actor={powerNotice.actorLabel ?? playerLabel(room.players.find(p => p.playerId === powerNotice.actorPlayerId))}/>}
   </main>;

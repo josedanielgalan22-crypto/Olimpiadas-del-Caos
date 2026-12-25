@@ -128,6 +128,7 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
     const before = prev.room?.phase === "RACE_ACTIVE" ? prev.room.game.race : race;
     if (stagedSteps.length) animations.enqueue({
       steps: stagedSteps, before: before.runners, after: race.runners, originId: before.activePlayerId,
+      chaosEvent: before.chaosEvent, roundNumber: before.roundNumber,
       labels: Object.fromEntries((prev.room?.players ?? room.players).map(p => [p.playerId, playerLabel(p)])),
       scores: Object.fromEntries((prev.room?.players ?? room.players).map(p => [p.playerId, p.totalPoints])),
     });

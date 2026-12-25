@@ -42,9 +42,9 @@ export const speed = {
     },
   },
   SPEED_REROLL_ON_SIX: {
-    ROLL({ turn, num, rng, fx }) {
+    ROLL({ turn, num, rng, race, fx }) {
       if (turn.baseRoll !== num("triggerRoll")) return;
-      const extra = rollDie(rng);
+      const extra = rollDie(rng, race.chaosEvent === "INVERTED");
       turn.dice.push(extra);
       turn.calculatedMove += extra;
       fx(`Segundo dado +${extra}`);

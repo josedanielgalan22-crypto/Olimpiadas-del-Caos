@@ -1,5 +1,5 @@
 import {
-  raceIntroMs, tournamentConfig, uiTheme, type ActivePowerPrompt, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
+  raceBoard, raceIntroMs, tournamentConfig, uiTheme, type MatchSettings, type ActivePowerPrompt, type AnimationStep, type AthleteId, type GamePhase, type ServerEvent,
 } from "@olimpiadas/shared";
 import { createRace, raceIsOver, raceStandings, type RaceState } from "./board.js";
 import { pendingRollers, removeFromOrder, rollOrder, startDiceOrder, type DiceOrderState, type RollRound } from "./diceOrder.js";
@@ -31,6 +31,7 @@ type RevealPhase = Extract<GamePhase, `${string}_REVEAL`>;
 type PickingPhase = Extract<GamePhase, `${string}_PICKING`>;
 
 interface TournamentData {
+  settings?: MatchSettings;
   hostId: string;
   players: TournamentPlayer[];
   orderHistory: { phase: OrderPhase; order: string[]; rollRounds: RollRound[] }[];
@@ -72,14 +73,14 @@ export interface Transition {
   pendingPrompt: ActivePowerPrompt | null;
 }
 
-export function createTournament(playerIds: readonly string[], hostId = playerIds[0]): TournamentState {
+export function createTournament(playerIds: readonly string[], hostId = playerIds[0], settings?: MatchSettings): TournamentState {
   const { minPlayers, maxPlayers } = tournamentConfig;
   if (playerIds.length < minPlayers || playerIds.length > maxPlayers || playerIds.some(id => !id.trim())
       || new Set(playerIds).size !== playerIds.length || !hostId || !playerIds.includes(hostId)) {
     throw new Error("Se necesitan de 2 a 6 jugadores distintos y un anfitrión de la partida");
   }
   return {
-    phase: "LOBBY", hostId, orderHistory: [], raceResults: [], stepSequence: 0,
+    phase: "LOBBY", hostId, orderHistory: [], raceResults: [], stepSequence: 0, settings,
     players: playerIds.map(playerId => ({
       playerId, team: [], usedAthleteIds: [], totalPoints: 0, firstPlaces: 0, secondPlaces: 0,
     })),
@@ -191,7 +192,8 @@ function finishRace(data: TournamentData, race: RaceState, steps: TurnStep[]): S
 
 export function transition(state: TournamentState, action: TournamentAction, rng: RngProvider, nowMs = 0): Transition {
   const { hostId, players, orderHistory, raceResults, stepSequence } = state;
-  const data: TournamentData = { hostId, players, orderHistory, raceResults, stepSequence, firstDraftPool: state.firstDraftPool };
+  const data: TournamentData = { hostId, players, orderHistory, raceResults, stepSequence,
+    firstDraftPool: state.firstDraftPool, settings: state.settings };
   const serverEvents: EngineEvent[] = [];
   const steps: TurnStep[] = [];
   const playerIds = players.map(p => p.playerId);
@@ -360,8 +362,8 @@ export function transition(state: TournamentState, action: TournamentAction, rng
 
     case "END_RACE_INTRO": {
       if (state.phase !== "RACE_INTRO" || nowMs < state.endsAt) break;
-      const { boardId } = tournamentConfig.races[state.raceNumber - 1]!;
-      const race = createRace(boardId, state.turnOrder, state.assignments, state.raceNumber);
+      const { boardId } = raceBoard(state.raceNumber, state.settings?.circuit);
+      const race = createRace(boardId, state.turnOrder, state.assignments, state.raceNumber, state.settings?.chaosEnabled);
       return applyTurn(race, startRace(race, rng, nowMs));
     }
 

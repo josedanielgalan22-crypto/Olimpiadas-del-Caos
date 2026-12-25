@@ -66,12 +66,19 @@ export type SoundCue =
   | { type: "spin"; duration: number }
   | { type: "result"; values: number[] }
   | { type: "hop"; index: number; direction: number }
-  | { type: "bomb" | "return" | "swap" | "warp" | "trip" | "coin" | "turbo" | "victory" };
+  | { type: "chaos" | "bomb" | "return" | "swap" | "warp" | "trip" | "coin" | "turbo" | "victory" };
 
 // Los retardos se programan en el reloj de audio. Silenciar detiene también las notas futuras.
 export function playCue(cue: SoundCue) {
   if (muted || context?.state !== "running") return;
   switch (cue.type) {
+    case "chaos":
+      for (let i = 0; i < 3; i++) {
+        tone(305, .042, .22, i * .42, 565, "triangle");
+        tone(565, .038, .2, i * .42 + .21, 305);
+      }
+      tone(760, .052, .38, 1.28, 1024);
+      break;
     case "spin":
       for (let i = 0; i < 8; i++) tone(1050 + (i % 3) * 145, .043, .033, i * cue.duration / 8000, 280, "triangle");
       break;
