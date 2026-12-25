@@ -2,6 +2,7 @@ import { athletes, type LobbyPlayer, type ServerEvent } from "@olimpiadas/shared
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { receive, toggleMute, useGame, zoom } from "../src/store/gameStore.js";
 import { readSession } from "../src/store/session.js";
+import { beginCooldown, resetReactions, useReactions } from "../src/store/reactions.js";
 import { unlockAudio } from "../src/services/tts.js";
 import * as audio from "../src/services/audio.js";
 
@@ -44,9 +45,51 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetReactions();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("bloquea todos los emotes durante 3000 ms y retira cada burbuja a los 2200 ms", () => {
+  sync("RACE_INTRO");
+  expect(beginCooldown()).toBe(true);
+  receive({ type: "EMOTE", playerId: "a", emote: "👏" });
+  vi.advanceTimersByTime(900);
+  receive({ type: "EMOTE", playerId: "b", emote: "💀" });
+  vi.advanceTimersByTime(1299);
+  expect(useReactions.getState().bubbles).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(useReactions.getState().bubbles.map(b => b.playerId)).toEqual(["b"]);
+  vi.advanceTimersByTime(799);
+  expect(beginCooldown()).toBe(false);
+  vi.advanceTimersByTime(1);
+  expect(beginCooldown()).toBe(true);
+  vi.advanceTimersByTime(100);
+  expect(useReactions.getState().bubbles).toHaveLength(0);
+});
+
+it("al recuperar sesión solo restaura la recarga, sin comentarios, burbujas ni reacciones de bots pendientes", () => {
+  const game = { race: { activePlayerId: "a", runners: [] } };
+  sync("RACE_ACTIVE", { game });
+  const step = { stepId: "1", actorPlayerId: "a", toastText: "", feedText: "" };
+  receive({ type: "ANIMATION_BATCH", steps: [
+    { ...step, kind: "RUNNER_TRIPPED" },
+    { ...step, stepId: "2", kind: "TILE_TRIGGERED", tileType: "RESET_START", botReaction: { playerId: "b", emote: "😂" } },
+  ] });
+  sync("RACE_ACTIVE", { game });
+  receive({ type: "EMOTE", playerId: "a", emote: "🔥" });
+  expect(state().playback.comment).toContain("Ada");
+  sync("RACE_ACTIVE", { game, sessionToken: "restaurada", emoteWaitMs: 1200 });
+  expect(state().playback.comment).toBeUndefined();
+  expect(useReactions.getState().bubbles).toHaveLength(0);
+  vi.advanceTimersByTime(1199);
+  expect(beginCooldown()).toBe(false);
+  vi.advanceTimersByTime(1);
+  expect(beginCooldown()).toBe(true);
+  vi.runAllTimers();
+  expect(useReactions.getState().bubbles).toHaveLength(0);
+  expect(state().playback.comment).toBeUndefined();
 });
 
 it("la sincronización no repite los sonidos ni avisos y el silencio se aplica incluso a los poderes en espera", () => {

@@ -75,6 +75,17 @@ it("sirve Express y rechaza comandos internos, cosméticos inválidos e identida
   expect(a.sync().phase).toBe("MATCH_ABORTED");
 });
 
+it("rechaza reacciones de sockets sin sesión, fuera de catálogo o con identidad suplantada", async () => {
+  const a = open();
+  const valid = { type: "SEND_EMOTE", emote: "👏" };
+  expect(await a.send(valid)).toMatchObject({ ok: false, code: "NO_SESSION" });
+  await a.send(create);
+  for (const extra of [{ emote: "🎉" }, { playerId: "otro" }, { roomCode: a.sync().roomCode }]) {
+    expect(await a.send({ ...valid, ...extra })).toMatchObject({ ok: false, code: "INVALID_COMMAND" });
+  }
+  expect(a.events.some(e => e.type === "EMOTE")).toBe(false);
+});
+
 it("vincula la actividad al asiento del socket y no retransmite la sala por cada gesto", async () => {
   const a = open(), b = open();
   const activity = { type: "PLAYER_ACTIVITY" };

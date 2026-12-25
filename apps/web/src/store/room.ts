@@ -1,5 +1,5 @@
 import type {
-  ActivePowerPrompt, AthleteId, BoardId, ExtendedGamePhase, LobbyPlayer, RunnerPowerExtension,
+  ActivePowerPrompt, AthleteId, BoardId, ExtendedGamePhase, LobbyPlayer, RunnerPowerExtension, RaceHistory,
   RunnerState, ServerEvent, Totals, TournamentAward, TournamentStats, MatchSettings, ChaosEvent,
 } from "@olimpiadas/shared";
 
@@ -16,6 +16,7 @@ export type Runner = RunnerState & Pick<RunnerPowerExtension, "isEliminated" | "
 };
 
 export interface Race {
+  history?: RaceHistory;
   roundNumber?: number; chaosEvent?: ChaosEvent;
   raceNumber: number; boardId: BoardId; runners: Runner[];
   activePlayerId: string; isExtraTurn: boolean;

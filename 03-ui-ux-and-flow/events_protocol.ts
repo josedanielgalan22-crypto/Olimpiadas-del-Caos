@@ -1,4 +1,5 @@
 import type { BotPersonality, ChaosEvent, MatchSettings } from "../packages/shared/src/config.js";
+import type { Emote, Reaction } from "../packages/shared/src/social.js";
 
 export type AnimationFxId =
   | "FX_SPEED_BURST"
@@ -55,6 +56,7 @@ export interface ActivePowerPrompt {
 
 export interface AnimationStep {
   stepId: string;
+  botReaction?: Reaction;
   kind:
     | "CHAOS_ALERT"
     | "DICE_ROLLED"
@@ -89,6 +91,7 @@ export interface AnimationStep {
  * Comandos enviados desde el Cliente hacia el Servidor
  */
 export type ClientCommand =
+  | { type: "SEND_EMOTE"; emote: Emote }
   | { type: "ADD_BOT"; personality: BotPersonality }
   | { type: "REMOVE_BOT"; botId: string }
   | ({ type: "SET_MATCH_SETTINGS" } & MatchSettings)
@@ -113,6 +116,7 @@ export type ClientCommand =
  * Eventos enviados desde el Servidor hacia los Clientes
  */
 export type ServerEvent =
+  | ({ type: "EMOTE" } & Reaction)
   | { type: "ROOM_STATE_SYNC"; roomCode: string; phase: ExtendedGamePhase; players: LobbyPlayer[]; payload: unknown }
   | { type: "ORDER_ROLL_PROMPT"; eligiblePlayerIds: string[]; roundNumber: number; expiresAt: number }
   | { type: "ORDER_ROLL_PRIVATE"; roundNumber: number; value: number } // Exclusivo del jugador que tiró

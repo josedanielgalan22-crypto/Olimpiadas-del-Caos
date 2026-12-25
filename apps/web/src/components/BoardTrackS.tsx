@@ -7,6 +7,7 @@ import { scrollForGame } from "../services/activity.js";
 import { Artwork, athleteById } from "./AthleteCard.js";
 import { asPercent, places, tilePoint, viewBox } from "./trackLayout.js";
 import { FxLayer } from "./FxLayer.js";
+import { TrackReactions } from "./Reactions.js";
 
 export function playerColor(player?: LobbyPlayer) {
   return uiTheme.lobbyCosmetics.colors.find(c => c.id === player?.colorId)?.hex ?? "#7258cf";
@@ -100,6 +101,7 @@ export function BoardTrackS({ race, players, playback }: {
           </div>;
         })}
         {step && <FxLayer key={step.stepId} step={step} tokens={tokens} originId={originId}/>}
+        <TrackReactions players={players} tokens={tokens} toasts={toasts}/>
         {tokens.map(({ runner, attached, x, y }) => {
           // La crónica conserva los dos destinos del intercambio. En pista destaca el último efecto.
           const messages = toasts.filter(t => (t.actorPlayerId === runner.playerId || t.actorPlayerId === attached?.playerId)

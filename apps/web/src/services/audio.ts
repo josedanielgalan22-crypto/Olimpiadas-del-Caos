@@ -1,3 +1,5 @@
+import type { Emote } from "@olimpiadas/shared";
+
 // Un único contexto para toda la sala. Solo se crea durante un gesto del usuario.
 let context: AudioContext | undefined;
 let muted = false;
@@ -49,7 +51,7 @@ function tone(hz: number, volume: number, duration: number, delay = 0, endHz = h
 }
 
 let noise: AudioBuffer | undefined;
-function explosion() {
+function noiseBurst(duration: number, volume: number, delay = 0) {
   if (muted || context?.state !== "running") return;
   if (!noise) {
     noise = context.createBuffer(1, Math.ceil(context.sampleRate * .4), context.sampleRate);
@@ -58,11 +60,20 @@ function explosion() {
   }
   const source = context.createBufferSource();
   source.buffer = noise;
-  envelopeFor(context, source, context.currentTime, .4, .11);
-  tone(155, .16, .43, 0, 36, "triangle");
+  envelopeFor(context, source, context.currentTime + delay, duration, volume);
 }
 
+const reactionSounds: Record<Emote, () => void> = {
+  "😂": () => [0, .085, .17].forEach((t, i) => tone(480 + i * 85, .045, .078, t, 270)),
+  "💀": () => tone(194, .064, .32, 0, 48, "triangle"),
+  "🤡": () => { tone(387, .028, .13, 0, 411, "square"); tone(303, .032, .17, .11, 258, "triangle"); },
+  "🔥": () => { noiseBurst(.09, .039); tone(610, .038, .18, 0, 1510, "triangle"); },
+  "👏": () => [0, .12].forEach(t => { noiseBurst(.065, .075, t); tone(820, .032, .05, t, 240); }),
+  "🤬": () => [0, .08, .16].forEach(t => tone(128, .028, .105, t, 83, "sawtooth")),
+};
+
 export type SoundCue =
+  | { type: "emote"; emote: Emote }
   | { type: "spin"; duration: number }
   | { type: "result"; values: number[] }
   | { type: "hop"; index: number; direction: number }
@@ -72,6 +83,7 @@ export type SoundCue =
 export function playCue(cue: SoundCue) {
   if (muted || context?.state !== "running") return;
   switch (cue.type) {
+    case "emote": reactionSounds[cue.emote](); break;
     case "chaos":
       for (let i = 0; i < 3; i++) {
         tone(305, .042, .22, i * .42, 565, "triangle");
@@ -97,7 +109,7 @@ export function playCue(cue: SoundCue) {
       tone(pitch, .048, .073, 0, pitch * 1.65);
       break;
     }
-    case "bomb": explosion(); break;
+    case "bomb": noiseBurst(.4, .11); tone(155, .16, .43, 0, 36, "triangle"); break;
     case "return": tone(1470, .057, .61, 0, 94); break;
     case "swap":
       tone(135, .055, .39, 0, 1800, "triangle");

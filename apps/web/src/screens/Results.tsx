@@ -4,6 +4,8 @@ import { tournamentConfig, uiTheme, type LobbyPlayer, type TournamentStats } fro
 import { Avatar, Banner, Timer } from "../components/ui.js";
 import { Confetti, TournamentAwards } from "../components/TournamentAwards.js";
 import { DiceRoller } from "../components/DiceRoller.js";
+import { EmoteBar } from "../components/Reactions.js";
+import { RaceChart, ChartArchive } from "../components/RaceChart.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
 import { playerLabel, type RaceResult, type RoomAt } from "../store/room.js";
 
@@ -71,6 +73,7 @@ export function RaceResults({ room }: { room: RoomAt<"RACE_RESULTS"> }) {
   return <main className="stage results">
     <Banner tag={"Carrera " + result.raceNumber + " de 4"} title="Resultados de carrera"/>
     <Winners order={order} players={room.players} result={result}/>
+    <EmoteBar players={room.players}/>
     <div className="panel results-panel">
       <table>
         <thead><tr><th>Atleta</th><th>Puesto</th><th>⭐ Casillas</th><th>Poderes</th><th>Total</th></tr></thead>
@@ -88,6 +91,7 @@ export function RaceResults({ room }: { room: RoomAt<"RACE_RESULTS"> }) {
       <TieBreak room={room}/>
       {!tie && <Timer deadline={room.deadline} total={5}/>}
     </div>
+    <RaceChart result={result} players={room.players}/>
   </main>;
 }
 
@@ -105,6 +109,7 @@ export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }
     {celebrating && <Confetti/>}
     <Banner tag="Olimpiadas del Caos" title="Podio final"/>
     <Winners order={podium} players={room.players}/>
+    <EmoteBar players={room.players}/>
     <TournamentAwards room={room}/>
     <div className="panel results-panel">
       <table>
@@ -132,6 +137,7 @@ export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }
         </div>
       </details>
     </div>
+    <ChartArchive results={raceResults} players={room.players}/>
     {room.self.isHost ? <button className="button gold" disabled={!ready} onClick={() => send({ type: "REQUEST_REMATCH" })}>
       <RotateCcw/>Revancha en la sala
     </button> : <p className="preview"><Trophy size={18}/>El anfitrión puede pedir la revancha</p>}

@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { raceIntroMs, tournamentConfig, uiTheme } from "@olimpiadas/shared";
 import { Artwork, athleteById } from "../components/AthleteCard.js";
 import { Timer } from "../components/ui.js";
+import { Bubble, EmoteBar } from "../components/Reactions.js";
 import { playerLabel, type RoomAt } from "../store/room.js";
 
 export function RaceIntro({ room }: { room: RoomAt<"RACE_INTRO"> }) {
@@ -23,6 +24,7 @@ export function RaceIntro({ room }: { room: RoomAt<"RACE_INTRO"> }) {
           style={{ "--accent": theme.color, "--tint": theme.bg, animationDelay: index * 85 + "ms" } as CSSProperties}>
           <div className="intro-owner"><b>{playerLabel(player)}</b> ha elegido a:</div>
           <Artwork id={athlete.id}/>
+          {player && <Bubble player={player}/>}
           <div className="intro-details">
             <h2>{athlete.name}</h2>
             <span>{theme.icon} {theme.label}</span>
@@ -31,5 +33,6 @@ export function RaceIntro({ room }: { room: RoomAt<"RACE_INTRO"> }) {
         </li>;
       })}
     </ol>
+    <EmoteBar/>
   </main>;
 }

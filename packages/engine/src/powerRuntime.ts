@@ -4,6 +4,7 @@ import type { Invocation, PowerContext, TurnFrame } from "./powerContext.js";
 import { openPrompt } from "./powerPrompt.js";
 import { definitions, powerRegistry } from "./powers/index.js";
 import type { RngProvider } from "./rng.js";
+import { checkpoint } from "./history.js";
 
 export type TurnStep = Omit<AnimationStep, "stepId">;
 export const definition = (runner: Runner) => definitions.get(runner.athleteId)!;
@@ -219,7 +220,9 @@ export class PowerRuntime {
 
   private place(runner: Runner, toTile: number, style?: TurnStep["moveStyle"]) {
     const from = runner.position;
+    if (style === "RESET_START") checkpoint(this.race);
     applyMovements(this.race, [{ playerId: runner.playerId, toTile }]);
+    if (style === "RESET_START") checkpoint(this.race, style, [runner.playerId]);
     this.recordMove(runner, from, style);
   }
 
@@ -227,7 +230,9 @@ export class PowerRuntime {
     // Intercambio simultáneo, con contactos en los destinos pero sin recorrer las casillas intermedias.
     const from = owner.position;
     const to = other.position;
+    checkpoint(this.race);
     applyMovements(this.race, [{ playerId: other.playerId, toTile: from }, { playerId: owner.playerId, toTile: to }]);
+    checkpoint(this.race, "SWAP", [owner.playerId, other.playerId]);
     this.recordMove(other, to, "SWAP");
     this.recordMove(owner, from, "SWAP_PARTNER");
     this.reactiveMove(other, from, to);

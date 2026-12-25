@@ -1,4 +1,6 @@
-import { athletes, tournamentConfig, uiTheme, type AthleteId, type ClientCommand, type ServerEvent } from "@olimpiadas/shared";
+import {
+  allowsEmotes, athletes, tournamentConfig, uiTheme, type AthleteId, type ClientCommand, type Emote, type ServerEvent,
+} from "@olimpiadas/shared";
 import { io, type Socket } from "socket.io-client";
 import { create } from "zustand";
 import { AnimationQueue, idlePlayback, type Playback } from "../services/animationQueue.js";
@@ -7,10 +9,11 @@ import { playCue, playIntro, playPower, setSoundMuted, silenceSounds } from "../
 import { observeActivity } from "../services/activity.js";
 import { isPassive, playerLabel, readRoom, type EventOf, type Room } from "./room.js";
 import { readSession, saveSession } from "./session.js";
+import { beginCooldown, resetReactions, showReaction } from "./reactions.js";
 
 type Receipt = { ok: true } | { ok: false; code: string };
 type CommandArgs = [command: ClientCommand, ack: (reply: Receipt) => void]
-  | [activity: Extract<ClientCommand, { type: "PLAYER_ACTIVITY" }>];
+  | [activity: Extract<ClientCommand, { type: "PLAYER_ACTIVITY" | "SEND_EMOTE" }>];
 type Client = Socket<{ event: (event: ServerEvent) => void },
   { command: (...args: CommandArgs) => void }>;
 
@@ -47,7 +50,7 @@ useGame.subscribe((now, before) => {
 });
 const animations = new AnimationQueue(playback => set({ playback }), () => {
   if (!get().muted) playPower();
-}, playCue);
+}, playCue, showReaction);
 let rollTimer: ReturnType<typeof setTimeout> | undefined;
 function orderFeedback(rolls: Record<string, number>) {
   const { diceRollSpin, diceResultHold } = uiTheme.animationTimingsMs;
@@ -62,6 +65,7 @@ function orderFeedback(rolls: Record<string, number>) {
 }
 
 function stopFeedback() {
+  resetReactions();
   clearTimeout(rollTimer);
   silenceSounds();
   set({ liveRolls: [], celebrating: false });
@@ -114,6 +118,8 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
   const { room, sessionToken } = readRoom(event);
   if (sessionToken) {
     stopFeedback();
+    const { emoteWaitMs } = event.payload as { emoteWaitMs?: number };
+    if (emoteWaitMs) beginCooldown(emoteWaitMs);
     auth = { roomCode: room.roomCode, sessionToken };
     saveSession(auth);
   }
@@ -160,6 +166,11 @@ export function receive(event: ServerEvent) {
   const { room, card, zoom } = get();
   switch (event.type) {
     case "ROOM_STATE_SYNC": return sync(event);
+    case "EMOTE":
+      if (room && allowsEmotes(room.phase) && room.players.some(p => p.playerId === event.playerId)) {
+        showReaction(event);
+      }
+      break;
     case "ANIMATION_BATCH":
       // El siguiente sync incluye el destino de todos los pasos y el plazo para la acción siguiente.
       stagedSteps.push(...event.steps);
@@ -275,7 +286,15 @@ export function connect() {
   };
 }
 
+export function sendEmote(emote: Emote) {
+  const { status, room } = get();
+  if (!socket?.connected || status !== "ready" || !room || !allowsEmotes(room.phase) || !beginCooldown()) return;
+  socket.emit("command", { type: "SEND_EMOTE", emote });
+  set({ warning: null });
+}
+
 export function send(command: ClientCommand) {
+  if (command.type === "SEND_EMOTE") return sendEmote(command.emote);
   if (!socket?.connected || get().status !== "ready" || get().pending) return;
   set({ pending: command.type });
   // Ninguna acción de una ventana anterior debe enviarse al recuperar la red.

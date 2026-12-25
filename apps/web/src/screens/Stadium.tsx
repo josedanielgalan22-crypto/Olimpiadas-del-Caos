@@ -8,6 +8,7 @@ import { DiceRoller } from "../components/DiceRoller.js";
 import { Artwork, athleteById } from "../components/AthleteCard.js";
 import { PowerPromptModal } from "../components/PowerPromptModal.js";
 import { PowerNotice } from "../components/PowerNotice.js";
+import { Bubble, EmoteBar } from "../components/Reactions.js";
 import { Timer, useTimeLeft } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
 import { playerLabel, type RoomAt } from "../store/room.js";
@@ -78,29 +79,40 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
       <h1 className="heading">{board.name}</h1>
       <small>🥇 {config.points.first} pts　🥈 {config.points.second} {config.points.second === 1 ? "pt" : "pts"}</small>
     </header>
-    {event && !spinning && <div className="chaos-chip">
-      <strong>{chaosEvents[event].icon} R{round} · {chaosEvents[event].name}</strong>
-      <span>{chaosEvents[event].description}</span>
-    </div>}
-    <ol className="scoreboard" aria-label="Turnos y puntos del torneo">
-      {runners.map(r => {
-        const p = room.players.find(p => p.playerId === r.playerId);
-        if (!p) return null;
-        const athlete = athleteById(r.athleteId);
-        const score = playback.scores?.[p.playerId] ?? p.totalPoints;
-        const active = r.playerId === (playback.step?.actorPlayerId ?? race.activePlayerId);
-        return <motion.li key={r.playerId} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-          aria-current={active} title={playerLabel(p) + " · " + athlete.name + " · " + athlete.fullDescription}
-          className={r.isEliminated ? "eliminated" : ""}>
-          <div className="portrait" style={{ backgroundColor: playerColor(p) }}><Artwork id={r.athleteId}/></div>
-          <div className="runner-label"><strong>{playerLabel(p)}{p.playerId === room.self.playerId && " (tú)"}</strong>
-            <small>{r.isEliminated ? "Eliminado" : r.finished ? "Meta · " + r.finishRank + "º" :
-              (r.isTripped ? "💫 " : r.attachedToPlayerId ? "🔗 " : "") + athlete.name}</small>
-          </div>
-          <b id={"score-" + p.playerId}>{score}<small>{score === 1 ? " pt" : " pts"}</small></b>
-        </motion.li>;
-      })}
-    </ol>
+    <div className="broadcast">
+      <aside className="commentary">
+        <b>🎙️ EN VIVO</b>
+        <span aria-live="polite">{playback.comment ?? "¡Pista abierta! Aquí nadie viene a empatar."}</span>
+      </aside>
+      {event && !spinning && <div className="chaos-chip">
+        <strong>{chaosEvents[event].icon} R{round} · {chaosEvents[event].name}</strong>
+        <span>{chaosEvents[event].description}</span>
+      </div>}
+    </div>
+    <div className="score-zone">
+      <ol className="scoreboard" aria-label="Turnos y puntos del torneo">
+        {runners.map(r => {
+          const p = room.players.find(p => p.playerId === r.playerId);
+          if (!p) return null;
+          const athlete = athleteById(r.athleteId);
+          const score = playback.scores?.[p.playerId] ?? p.totalPoints;
+          const active = r.playerId === (playback.step?.actorPlayerId ?? race.activePlayerId);
+          return <motion.li key={r.playerId} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+            aria-current={active} title={playerLabel(p) + " · " + athlete.name + " · " + athlete.fullDescription}
+            className={r.isEliminated ? "eliminated" : ""}>
+            <div className="portrait" style={{ backgroundColor: playerColor(p) }}><Artwork id={r.athleteId}/></div>
+            <div className="runner-label"><strong>{playerLabel(p)}{p.playerId === room.self.playerId && " (tú)"}</strong>
+              <small>{r.isEliminated ? "Eliminado" : r.finished ? "Meta · " + r.finishRank + "º" :
+                (r.isTripped ? "💫 " : r.attachedToPlayerId ? "🔗 " : "") + athlete.name}</small>
+            </div>
+            <b id={"score-" + p.playerId}>{score}<small>{score === 1 ? " pt" : " pts"}</small></b>
+            <Bubble player={p}/>
+          </motion.li>;
+        })}
+      </ol>
+      {powerNotice && <PowerNotice key={powerNotice.stepId} step={powerNotice}
+        actor={powerNotice.actorLabel ?? playerLabel(room.players.find(p => p.playerId === powerNotice.actorPlayerId))}/>}
+    </div>
     <BoardTrackS race={race} players={room.players} playback={playback}/>
     {step ? <div className="turn-bar watching">
       <strong className="truncate">{playerLabel(actor)}</strong>
@@ -110,9 +122,8 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
         <span>{spinning ? "Alerta de Caos" : step.toastText}</span>}
     </div> : room.phase === "RACE_ACTIVE" ? <TurnBar room={room}/> :
       <div className="finish-banner">¡Meta!<TieBreak room={room}/></div>}
+    <EmoteBar/>
     <Feed steps={playback.feed}/>
     {spinning && event && <ChaosWheel event={event} round={round}/>}
-    {powerNotice && <PowerNotice key={powerNotice.stepId} step={powerNotice}
-      actor={powerNotice.actorLabel ?? playerLabel(room.players.find(p => p.playerId === powerNotice.actorPlayerId))}/>}
   </main>;
 }

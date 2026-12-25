@@ -23,6 +23,41 @@ beforeEach(() => {
 });
 afterEach(() => { queue.clear(); vi.useRealTimers(); });
 
+it("retransmite tras revelar el dado y sincroniza la reacción del bot con la bomba sin alargar la cola", () => {
+  const bot = vi.fn();
+  queue = new AnimationQueue(f => { frame = f; }, undefined, undefined, bot);
+  const botReaction = { playerId: "b", emote: "😂" } as const;
+  queue.enqueue({ ...batch, labels: { a: "Ada de Rayo" }, steps: [
+    { ...step("1", "DICE_ROLLED"), diceValues: [6] },
+    { ...step("2", "TILE_TRIGGERED"), tileType: "RESET_START", botReaction },
+  ] });
+  vi.advanceTimersByTime(times.diceRollSpin - 1);
+  expect(frame.comment).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(frame.comment).toContain("Ada de Rayo");
+  expect(frame.comment).toContain("6");
+  expect(bot).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(times.diceResultHold);
+  expect(bot).toHaveBeenCalledExactlyOnceWith(botReaction);
+  expect(frame.comment).toContain("salida");
+  vi.advanceTimersByTime(times.tileEffectPause);
+  expect(frame.step).toBeNull();
+  expect(frame.comment).toContain("salida");
+});
+
+it("la recarga del bot también se cumple cuando se reproducen lotes acumulados", () => {
+  const bot = vi.fn();
+  queue = new AnimationQueue(f => { frame = f; }, undefined, undefined, bot);
+  const steps = [{ ...step("a", "TILE_TRIGGERED"), tileType: "RESET_START",
+    botReaction: { playerId: "b", emote: "😂" } }] as AnimationStep[];
+  queue.enqueue({ ...batch, steps });
+  queue.enqueue({ ...batch, steps });
+  vi.advanceTimersByTime(3000);
+  expect(bot).toHaveBeenCalledTimes(1);
+  queue.enqueue({ ...batch, steps });
+  expect(bot).toHaveBeenCalledTimes(2);
+});
+
 it("serializa dos lotes, conserva el origen y respeta cada intervalo del tema sin mutar el servidor", () => {
   queue.enqueue({ ...batch, steps: [step("1", "DICE_ROLLED"), { ...step("2", "RUNNER_MOVED"), fromTile: 0, toTile: 2 }] });
   queue.enqueue({ ...batch, before: [end], steps: [step("3", "TILE_TRIGGERED"), step("4", "POWER_TRIGGERED")] });

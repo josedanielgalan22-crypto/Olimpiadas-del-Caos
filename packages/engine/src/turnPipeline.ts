@@ -1,6 +1,7 @@
 import { chaosEventIds, chaosEvents, type ActivePowerPrompt } from "@olimpiadas/shared";
 import { isActive, raceIsOver, type RaceState } from "./board.js";
 import type { TurnFrame } from "./powerContext.js";
+import { checkpoint, copyRace } from "./history.js";
 import { readDecision, type PowerDecision } from "./powerPrompt.js";
 import { PowerRuntime, definition, type TurnStep } from "./powerRuntime.js";
 import { choose, rollDie, type RngProvider } from "./rng.js";
@@ -42,6 +43,8 @@ function advance(runtime: PowerRuntime) {
 
 function selectNextRunner(runtime: PowerRuntime) {
   const { race } = runtime;
+  checkpoint(race);
+  race.turnNumber++;
   race.extraTurnQueue = race.extraTurnQueue.filter(id => isActive(runtime.runner(id)));
   const extra = race.extraTurnQueue.shift();
   race.isExtraTurn = extra !== undefined;
@@ -95,6 +98,7 @@ function closeRace(runtime: PowerRuntime) {
     active[0]!.finishRank = arrived + 1;
   }
   runtime.fire("ON_RACE_END", race.runners.filter(r => !r.isEliminated));
+  checkpoint(race);
   race.extraTurnQueue = [];
   race.turn = null;
 }
@@ -106,7 +110,7 @@ function run(
   input: "START" | "ROLL" | "CONTINUE" | StandUpAction | PowerDecision,
 ): TurnResult {
   if (raceIsOver(previous)) throw new Error("La carrera ya ha terminado");
-  const race = structuredClone(previous);
+  const race = copyRace(previous);
   const runtime = new PowerRuntime(race, rng, nowMs);
   if (!isActive(runtime.actor)) throw new Error("Corredor activo inválido");
   const skipped: string[] = [];
@@ -257,7 +261,7 @@ export function resumePower(race: RaceState, action: PowerDecision, rng: RngProv
 }
 
 export function withdrawRunner(previous: RaceState, playerId: string, rng: RngProvider, nowMs: number): TurnResult {
-  const race = structuredClone(previous);
+  const race = copyRace(previous);
   const index = race.runners.findIndex(r => r.playerId === playerId);
   if (index < 0) throw new Error("Corredor desconocido");
   race.runners.splice(index, 1);

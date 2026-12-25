@@ -1,8 +1,8 @@
 import type { TournamentPlayer } from "@olimpiadas/engine";
-import { athletes, stepDurationMs, type AthleteId, type ServerEvent } from "@olimpiadas/shared";
+import { athletes, emotes, stepDurationMs, type AthleteId, type RaceHistory, type ServerEvent } from "@olimpiadas/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commandSchema, type Command } from "../src/commands.js";
-import { RoomManager, type Connection } from "../src/roomManager.js";
+import { botFeedback, RoomManager, type Connection } from "../src/roomManager.js";
 import { revealDurationMs } from "../src/sessionTimers.js";
 
 const cosmetics = { avatarId: "av_star", colorId: "col_red" };
@@ -108,6 +108,108 @@ function lineup(peers: Peer[], firstPicks: AthleteId[] = ["ath_02", "ath_03"]) {
   rollOrder(peers);
   expect(peers[0]!.state.phase).toBe("RACE_LINEUP_SELECT");
 }
+
+function intro() {
+  const a = create(), b = join(a);
+  lineup([a, b]);
+  a.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_02" });
+  b.act({ type: "SELECT_RACE_ATHLETE", athleteId: "ath_03" });
+  return { a, b };
+}
+
+it("acepta solo los seis emotes, sin identidad ni sala del cliente y nunca sin asiento", () => {
+  const command = { type: "SEND_EMOTE", emote: "👏" } as const;
+  for (const emote of emotes) expect(commandSchema.safeParse({ ...command, emote }).success).toBe(true);
+  for (const invalid of [{ emote: "🧨" }, { emote: "👏👏" }, { playerId: "b" }, { roomCode: "AZUL" }]) {
+    expect(commandSchema.safeParse({ ...command, ...invalid }).success).toBe(false);
+  }
+  expect(() => new Peer().act(command)).toThrow(/sesión/);
+  const host = create();
+  host.act(command);
+  expect(host.all("EMOTE")).toHaveLength(0);
+});
+
+it("difunde en la sala sin sync, limita por asiento a 3 s y al reconectar solo recupera la espera", () => {
+  const { a, b } = intro();
+  const external = create();
+  const command = { type: "SEND_EMOTE", emote: "🔥" } as const;
+  const before = b.events.length;
+  a.act(command);
+  b.act(command);
+  expect(b.events.slice(before)).toEqual([a,b].map(p => ({ type: "EMOTE", playerId: p.id, emote: "🔥" })));
+  expect(external.all("EMOTE")).toHaveLength(0);
+  tick(1000);
+  rooms.disconnect(a);
+  const back = new Peer();
+  rooms.reconnect(back, b.state.roomCode, a.token);
+  expect(back.all("EMOTE")).toHaveLength(0);
+  expect(back.state.payload).toHaveProperty("emoteWaitMs", 2000);
+  tick(1999);
+  const count = back.events.length;
+  back.act(command);
+  expect(back.events).toHaveLength(count);
+  tick(1);
+  back.act(command);
+  expect(b.all("EMOTE")).toHaveLength(3);
+  expect(back.all("EMOTE")).toHaveLength(1);
+});
+
+it("reaccionar retira el aviso AFK privado y no compra más tiempo de turno", () => {
+  const { a, b } = intro();
+  finishIntro(a);
+  tick(30_000);
+  const deadline = b.data.expiresAt!;
+  tick(deadline - Date.now() - 5000);
+  expect(b.all("AFK_WARNING")).toHaveLength(1);
+  const last = Date.now();
+  b.act({ type: "SEND_EMOTE", emote: "🤬" });
+  expect(b.all("AFK_CLEARED")).toHaveLength(1);
+  expect(a.all("AFK_CLEARED")).toHaveLength(0);
+  tick(4999);
+  b.act({ type: "SEND_EMOTE", emote: "💀" });
+  tick(1);
+  expect(b.interaction).toBe(last + 4999);
+  expect(b.data).toMatchObject({ lastTurnRoll: { playerId: b.id, autoRolled: true } });
+  expect(b.all("PLAYER_KICKED_AFK")).toHaveLength(0);
+});
+
+it("mantiene la gráfica al volver a los resultados y no reemite pasos ni emotes antiguos", () => {
+  const { a, b } = intro();
+  finishIntro(a);
+  rolls.push(...Array(40).fill(5));
+  for (let n = 0; n < 100 && a.state.phase === "RACE_ACTIVE"; n++) {
+    for (const p of [a, b]) p.act({ type: "PLAYER_ACTIVITY" });
+    expect(a.data.game).not.toHaveProperty("race.history");
+    tick(a.data.expiresAt! - Date.now());
+  }
+  expect(a.state.phase).toBe("RACE_RESULTS");
+  const history = (a.data.game as { raceResults?: { race: { history: RaceHistory } }[] }).raceResults![0]!.race.history;
+  expect(history.frames[0]?.positions).toEqual([0, 0]);
+  expect(history.frames.at(-1)?.positions).toEqual([30, 30]);
+  a.act({ type: "SEND_EMOTE", emote: "😂" });
+  rooms.disconnect(b);
+  const back = new Peer();
+  rooms.reconnect(back, a.state.roomCode, b.token);
+  expect(back.data.game).toHaveProperty("raceResults.0.race.history", history);
+  expect(back.all("EMOTE")).toHaveLength(0);
+  expect(back.all("ANIMATION_BATCH")).toHaveLength(0);
+});
+
+it("los bots reaccionan a bomba, intercambio y meta con probabilidad baja y recarga propia", () => {
+  const a = create();
+  a.act({ type: "ADD_BOT", personality: "ESTRATEGA" });
+  const bot = { player: a.state.players[1]!, connection: null };
+  const react = (now: number, roll: number, event: object) => botFeedback({ type: "ANIMATION_BATCH",
+    steps: [{ actorPlayerId: a.id, stepId: "1", kind: "RUNNER_MOVED", feedText: "", toastText: "", ...event }],
+  }, [bot], now, { randomInt: (min, max) => max === 100 ? roll : min }).steps[0]!.botReaction;
+  const bomb = { kind: "TILE_TRIGGERED", tileType: "RESET_START" };
+  expect(react(0, 19, bomb)).toBeUndefined();
+  expect(react(0, 1, bomb)).toEqual({ playerId: bot.player.playerId, emote: "😂" });
+  expect(react(2999, 1, { toTile: 30 })).toBeUndefined();
+  expect(react(3000, 1, { toTile: 30 })?.emote).toBe("👏");
+  expect(react(6000, 1, { moveStyle: "SWAP" })?.emote).toBe("🤡");
+  expect(react(9000, 1, { toTile: 11 })).toBeUndefined();
+});
 
 it("valida los equipos en creación, unión y edición, y sincroniza también su borrado", () => {
   const a = new Peer(), b = new Peer();

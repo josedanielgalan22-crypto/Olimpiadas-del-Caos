@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { emotes } from "@olimpiadas/shared";
 import { playCue, playIntro, playPower, silenceSounds, unlockSounds, type SoundCue } from "../src/services/audio.js";
 import { toggleMute, useGame } from "../src/store/gameStore.js";
 
@@ -55,6 +56,24 @@ it("🔇 corta las voces programadas e impide crear nuevos sonidos de dado, paso
   toggleMute();
   playCue({ type: "victory" });
   expect(voices.length).toBeGreaterThan(count);
+});
+
+it("los seis sonidos de reacción se distinguen, se cortan y respetan el silencio global", () => {
+  vi.stubGlobal("window", { AudioContext: FakeContext });
+  useGame.setState({ muted: false });
+  unlockSounds();
+  const signatures = emotes.map(emote => {
+    const from = voices.length;
+    playCue({ type: "emote", emote });
+    expect(voices.length).toBeGreaterThan(from);
+    return JSON.stringify(voices.slice(from).map(v => v.frequency.setValueAtTime.mock.calls));
+  });
+  expect(new Set(signatures).size).toBe(6);
+  toggleMute();
+  const count = voices.length;
+  for (const voice of voices) expect(voice.stop).toHaveBeenLastCalledWith();
+  for (const emote of emotes) playCue({ type: "emote", emote });
+  expect(voices).toHaveLength(count);
 });
 
 it("los pasos suben de tono al avanzar y bajan al retroceder", () => {

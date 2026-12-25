@@ -1,6 +1,6 @@
 import {
   boardFor, tournamentConfig, type AthleteId, type BoardId, type RunnerState, type SpecialTile, type ChaosEvent,
-  type ActivePowerPrompt, type RunnerPowerExtension,
+  type ActivePowerPrompt, type RunnerPowerExtension, type RaceHistory,
 } from "@olimpiadas/shared";
 import type { TurnFrame } from "./powerContext.js";
 
@@ -15,6 +15,8 @@ export interface RaceState {
   activePlayerId: string;
   moveSequenceCounter: number;
   raceNumber: number;
+  turnNumber: number;
+  history: RaceHistory;
   roundNumber: number;
   roundPending: string[];
   chaosEnabled: boolean;
@@ -51,6 +53,8 @@ export function createRace(
   });
   return {
     boardId, runners, raceNumber, activePlayerId: turnOrder[0]!, moveSequenceCounter: 0,
+    turnNumber: 1,
+    history: { playerIds: [...turnOrder], frames: [{ turn: 0, round: 0, positions: runners.map(() => 0) }] },
     roundNumber: 1, roundPending: [...turnOrder], chaosEnabled,
     lastGlobalBaseRoll: null, lastGlobalFinalMove: null, isExtraTurn: false,
     extraTurnQueue: [], regularTurnIndex: 0, turn: null, promptSequence: 0, pendingPrompt: null,

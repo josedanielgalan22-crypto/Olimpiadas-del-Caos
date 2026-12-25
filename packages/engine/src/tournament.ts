@@ -90,7 +90,7 @@ export function createTournament(playerIds: readonly string[], hostId = playerId
 // Las selecciones privadas y los dados de una ronda incompleta nunca salen en la vista pública.
 export function playerView(state: TournamentState, playerId: string) {
   if (state.phase === "RACE_ACTIVE") {
-    const { turn, pendingPrompt, runners, ...race } = state.race;
+    const { turn, pendingPrompt, runners, history, ...race } = state.race;
     return { ...state, race: {
       ...race, runners: runners.map(({ powerMemory, ...runner }) => runner),
       pendingPrompt: pendingPrompt?.targetPlayerId === playerId ? pendingPrompt : null,

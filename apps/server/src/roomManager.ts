@@ -3,7 +3,10 @@ import {
   createRngProvider, createTournament, pendingAction, playerView, selectAwards, tournamentTotals, transition, type EngineEvent, type RngProvider,
   type TournamentAction, type TournamentState, type Transition,
 } from "@olimpiadas/engine";
-import { teamNameSchema, tournamentConfig, type LobbyPlayer, type MatchSettings, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
+import {
+  allowsEmotes, emoteCooldownMs, teamNameSchema, tournamentConfig,
+  type Emote, type LobbyPlayer, type MatchSettings, type ServerEvent, type TournamentStats,
+} from "@olimpiadas/shared";
 import { botAction, makeBot } from "./bots.js";
 import { recordStats } from "./raceStats.js";
 import { CommandError, type Command } from "./commands.js";
@@ -16,6 +19,7 @@ export interface Connection {
 
 interface Seat {
   player: LobbyPlayer;
+  lastEmoteAt?: number;
   sessionToken?: string;
   connection: Connection | null;
 }
@@ -55,6 +59,31 @@ function broadcast(room: Room, event: ServerEvent) {
   for (const seat of room.seats.values()) seat.connection?.send(event);
 }
 
+function cooldown(seat: Seat, now: number) {
+  return seat.lastEmoteAt === undefined ? 0 : Math.max(0, seat.lastEmoteAt + emoteCooldownMs - now);
+}
+
+// Como máximo una reacción por lote. Viaja en el paso en directo, nunca en la
+// instantánea de reconexión. El azar social no consume el generador de la partida.
+export function botFeedback(batch: Extract<ServerEvent, { type: "ANIMATION_BATCH" }>,
+  seats: Iterable<Seat>, now: number, rng: RngProvider) {
+  const index = batch.steps.findIndex(s => s.kind === "TILE_TRIGGERED" && s.tileType === "RESET_START" ||
+    s.kind === "RUNNER_MOVED" && (s.moveStyle === "SWAP" || s.toTile === 30));
+  if (index < 0) return batch;
+  const bots = [...seats].filter(seat => seat.player.isBot && !cooldown(seat, now));
+  if (!bots.length || rng.randomInt(1, 100) > 18) return batch;
+  const bot = bots[rng.randomInt(0, bots.length - 1)]!;
+  const { playerId } = bot.player;
+  const step = batch.steps[index]!;
+  const self = step.actorPlayerId === playerId;
+  const emote: Emote = step.moveStyle === "SWAP" ? (self ? "🤬" : "🤡") :
+    step.tileType === "RESET_START" ? (self ? "💀" : "😂") : (self ? "🔥" : "👏");
+  bot.lastEmoteAt = now;
+  const steps = batch.steps.slice();
+  steps[index] = { ...step, botReaction: { playerId, emote } };
+  return { ...batch, steps };
+}
+
 function sendPrompt(room: Room, seat: Seat) {
   const { game, timers } = room;
   if (!game || !timers.deadline || !seat.connection) return;
@@ -88,7 +117,14 @@ function sendPrompt(room: Room, seat: Seat) {
 
 function visibleGame(game: TournamentState | null, id: string) {
   if (!game) return null;
-  const { firstDraftPool, ...view } = playerView(game, id);
+  const { firstDraftPool, raceResults, ...visible } = playerView(game, id);
+  // En carrera no reenviar todos los gráficos anteriores con cada tirada.
+  const view = { ...visible, raceResults: raceResults.map((result, index) => {
+    if (game.phase === "TOURNAMENT_PODIUM" ||
+        (game.phase === "RACE_RESULTS" && index === raceResults.length - 1)) return result;
+    const { history, ...race } = result.race;
+    return { ...result, race };
+  }) };
   if ("dice" in game && game.dice && Object.hasOwn(game.dice.pendingRolls, id)) {
     return { ...view, ownRoll: game.dice.pendingRolls[id] };
   }
@@ -112,7 +148,7 @@ function sync(room: Room, initial?: Seat, recipients: Iterable<Seat> = room.seat
       type: "ROOM_STATE_SYNC", roomCode: room.code, players,
       phase: room.aborted ? "MATCH_ABORTED" : room.game?.phase ?? "LOBBY",
       payload: {
-        selfId, ...(initial === seat && { sessionToken: seat.sessionToken }),
+        selfId, ...(initial === seat && { sessionToken: seat.sessionToken, emoteWaitMs: cooldown(seat, Date.now()) }),
         game: visibleGame(room.game, selfId), expiresAt: room.timers.deadline?.expiresAt ?? null,
         serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats, totals, awards,
         settings: room.settings, chaosEndsAt: room.timers.chaosEndsAt,
@@ -126,7 +162,7 @@ export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly connections = new Map<Connection, { room: Room; seat: Seat }>();
 
-  constructor(private readonly rng: RngProvider = defaultRng) {}
+  constructor(private readonly rng: RngProvider = defaultRng, private readonly socialRng: RngProvider = defaultRng) {}
 
   private createRoom(): Room {
     let code = generateCode();
@@ -199,16 +235,22 @@ export class RoomManager {
     const binding = this.connections.get(connection);
     if (!binding) throw new CommandError("NO_SESSION", "Se necesita una sesión");
     const { room, seat } = binding;
+    if (cmd.type === "SEND_EMOTE" && cooldown(seat, now)) return;
     const expired = this.expire(room, now);
     if (seat.connection !== connection) throw new CommandError("NO_SESSION", "La sesión ha terminado");
     const { playerId, isHost } = seat.player;
     if (cmd.type === "LEAVE_MATCH") return this.leave(room, seat, false, now);
-    if (cmd.type === "PLAYER_ACTIVITY" || cmd.type === "PING_ALIVE") {
+    if (cmd.type === "PLAYER_ACTIVITY" || cmd.type === "PING_ALIVE" || cmd.type === "SEND_EMOTE") {
+      if (cmd.type === "SEND_EMOTE" && (!room.game || !allowsEmotes(room.game.phase))) return;
       // Solo reiniciar presencia. El vencimiento de la acción se conserva, incluso en el último ms.
       const wasWarned = this.interact(room, seat, now);
       room.timers.schedule(now);
       if (cmd.type === "PING_ALIVE") return sync(room, undefined, [seat]);
       if (wasWarned) connection.send({ type: "AFK_CLEARED" });
+      if (cmd.type === "SEND_EMOTE") {
+        seat.lastEmoteAt = now;
+        broadcast(room, { type: "EMOTE", playerId, emote: cmd.emote });
+      }
       return;
     }
     if (expired) throw new CommandError("ACTION_EXPIRED", "La acción ha caducado");
@@ -320,6 +362,9 @@ export class RoomManager {
     if (before?.phase !== room.game.phase) room.lastTurnRoll = null;
     for (const event of result.serverEvents) {
       switch (event.type) {
+        case "ANIMATION_BATCH":
+          broadcast(room, botFeedback(event, room.seats.values(), now, this.socialRng));
+          break;
         case "TURN_ROLLED": room.lastTurnRoll = event; break;
         // Los prompts y las cartas se envían tras sincronizar la vista de cada destinatario.
         case "POWER_DECISION_PROMPT": case "REVEAL_CARD_SHOW": case "AUTO_PICK_TIMEOUT": case "TURN_SKIPPED": break;

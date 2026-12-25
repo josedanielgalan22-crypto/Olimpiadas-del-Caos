@@ -1,10 +1,15 @@
-import { moveDistance, powerNoticeMs, stepDurationMs, uiTheme, type AnimationStep, type ChaosEvent } from "@olimpiadas/shared";
+import {
+  emoteCooldownMs, moveDistance, powerNoticeMs, stepDurationMs, uiTheme,
+  type AnimationStep, type ChaosEvent, type Reaction,
+} from "@olimpiadas/shared";
+import { Commentator } from "./commentator.js";
 import type { SoundCue } from "./audio.js";
 import type { Runner } from "../store/room.js";
 
 type PowerActivation = AnimationStep & { actorLabel?: string };
 
 export interface Playback {
+  comment?: string;
   chaosEvent?: ChaosEvent;
   roundNumber?: number;
   step: AnimationStep | null;
@@ -34,6 +39,8 @@ interface Batch {
 // El estado de la sala puede ir varios pasos por delante de la pista. Cada lote conserva
 // su propia salida y llegada, incluso si se recibe otro lote mientras se está reproduciendo.
 export class AnimationQueue {
+  private commentator = new Commentator();
+  private botReadyAt = new Map<string, number>();
   private batches: Batch[] = [];
   private frame = idlePlayback;
   private clock?: ReturnType<typeof setTimeout>;
@@ -44,7 +51,7 @@ export class AnimationQueue {
   private afterNotices?: () => void;
 
   constructor(private publish: (frame: Playback) => void, private onPower?: () => void,
-    private sound?: (cue: SoundCue) => void) {}
+    private sound?: (cue: SoundCue) => void, private react?: (reaction: Reaction) => void) {}
 
   enqueue(batch: Batch) {
     if (!batch.steps.length) return;
@@ -60,6 +67,8 @@ export class AnimationQueue {
     for (const id of this.expirations) clearTimeout(id);
     this.expirations.clear();
     this.batches = [];
+    this.commentator = new Commentator();
+    this.botReadyAt.clear();
     this.frame = idlePlayback;
     this.publish(this.frame);
   }
@@ -67,6 +76,18 @@ export class AnimationQueue {
   private update(patch: Partial<Playback>) {
     this.frame = { ...this.frame, ...patch };
     this.publish(this.frame);
+  }
+
+  // Solo cambiar la frase al reproducir su paso. No reservar tiempo en la cola.
+  private report(step: AnimationStep) {
+    const comment = this.commentator.narrate(step, this.frame.runners!, this.batches[0]?.labels?.[step.actorPlayerId]);
+    if (comment) this.frame = { ...this.frame, comment };
+    // Dos lotes separados en servidor pueden reproducirse juntos tras una pausa de la pestaña.
+    const reaction = step.botReaction;
+    if (reaction && Date.now() >= (this.botReadyAt.get(reaction.playerId) ?? 0)) {
+      this.botReadyAt.set(reaction.playerId, Date.now() + emoteCooldownMs);
+      this.react?.(reaction);
+    }
   }
 
   private startBatch() {
@@ -116,6 +137,7 @@ export class AnimationQueue {
       this.sound?.({ type: "chaos" });
       this.update({ step, rolling: false, chaosEvent: step.chaosEvent, roundNumber: step.roundNumber });
       this.clock = setTimeout(() => {
+        this.report(step);
         this.update({ feed: [step, ...this.frame.feed].slice(0, 5) });
         next();
       }, duration);
@@ -153,6 +175,7 @@ export class AnimationQueue {
       const direction = Math.sign(toTile - fromTile);
       const distance = moveDistance(step);
       const advance = (i: number) => {
+        if (i === distance) this.report(step);
         place(fromTile + direction * i);
         this.clock = setTimeout(() => {
           this.sound?.({ type: "hop", index: i - 1, direction });
@@ -187,6 +210,7 @@ export class AnimationQueue {
   }
 
   private announce(step: AnimationStep, partner?: AnimationStep) {
+    if (step.kind !== "RUNNER_MOVED" || step.moveStyle) this.report(step);
     if (step.kind === "POWER_TRIGGERED") {
       // Si un jugador sale antes de que llegue su aviso, conservar el nombre de la activación.
       const actorLabel = this.batches[0]?.labels?.[step.actorPlayerId];
