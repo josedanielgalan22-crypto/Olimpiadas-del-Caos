@@ -2,6 +2,8 @@ import { motion } from "framer-motion";
 import { Dices, RotateCcw, Trophy } from "lucide-react";
 import { tournamentConfig, uiTheme, type LobbyPlayer, type TournamentStats } from "@olimpiadas/shared";
 import { Avatar, Banner, Timer } from "../components/ui.js";
+import { Confetti, TournamentAwards } from "../components/TournamentAwards.js";
+import { DiceRoller } from "../components/DiceRoller.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
 import { playerLabel, type RaceResult, type RoomAt } from "../store/room.js";
 
@@ -15,31 +17,48 @@ export function scoreParts(result: RaceResult, stats: TournamentStats, id: strin
 const medals = ["🥇", "🥈", "🥉"];
 
 function Winners({ order, players, result }: { order: string[]; players: LobbyPlayer[]; result?: RaceResult }) {
-  return <ol className="winners" aria-label="Podio">
+  const celebrating = useGame(s => s.celebrating);
+  return <ol className="winners" data-celebrating={celebrating} aria-label="Podio">
     {order.slice(0, 3).map((id, rank) => {
       const player = players.find(p => p.playerId === id);
       if (!player) return null;
       const score = result ? result.points[id] : player.totalPoints;
-      return <motion.li key={id} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: .12 * (2 - rank) }}>
+      return <li key={id} style={{ animationDelay: .12 * (2 - rank) + "s" }}>
         <Avatar player={player}/>
         <strong title={playerLabel(player)}>{playerLabel(player)}</strong>
         <div><span>{medals[rank]}</span>{score} {score === 1 ? "pt" : "pts"}</div>
-      </motion.li>;
+      </li>;
     })}
   </ol>;
 }
 
 export function TieBreak({ room }: { room: RoomAt<"RACE_RESULTS"> }) {
   const order = useGame(s => s.order);
+  const live = useGame(s => s.liveRolls);
   const ready = useReady();
-  if (!order) return null;
+  const { dice, ownRoll } = room.game;
+  const latest = dice?.rollRounds.at(-1);
+  if (!order && !latest) return null;
+  const rolls = ownRoll !== undefined ? { [room.self.playerId]: ownRoll } : latest?.rolls ?? {};
   return <div className="tiebreak">
+    {Object.keys(rolls).length > 0 && <ol className="order-result text-white" aria-label="Dados de desempate">
+      {room.players.map(p => {
+        const value = rolls[p.playerId];
+        if (value === undefined) return null;
+        return <li key={p.playerId}>
+          <span className="truncate">{playerLabel(p)}</span>
+          <DiceRoller key={dice?.rollRounds.length + "-" + (ownRoll !== undefined)}
+            values={[value]} live={live.includes(p.playerId)}/>
+        </li>;
+      })}
+    </ol>}
+    {order && <>
     <strong>Desempate del podio · Ronda {order.roundNumber}</strong>
     <Timer deadline={room.deadline} total={uiTheme.sessionTimeoutsSeconds.diceRoll}/>
-    {order.eligiblePlayerIds.includes(room.self.playerId) ?
+    {ownRoll === undefined && order.eligiblePlayerIds.includes(room.self.playerId) ?
       <button className="button gold" disabled={!ready} onClick={() => send({ type: "ROLL_ORDER_DICE" })}>
         <Dices/>Tirar dado</button> : <span>Esperando las tiradas</span>}
+    </>}
   </div>;
 }
 
@@ -66,23 +85,27 @@ export function RaceResults({ room }: { room: RoomAt<"RACE_RESULTS"> }) {
       </table>
       {next ? <p><b>Orden inverso en la carrera {result.raceNumber + 1}</b><br/>{[...order].reverse().map(name).join(" → ")}</p> :
         <p>{tie ? "Último desempate" : "¡Vamos al podio final!"}</p>}
-      {tie ? <TieBreak room={room}/> : <Timer deadline={room.deadline} total={5}/>}
+      <TieBreak room={room}/>
+      {!tie && <Timer deadline={room.deadline} total={5}/>}
     </div>
   </main>;
 }
 
 export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }) {
+  const celebrating = useGame(s => s.celebrating);
   const { podium, raceResults } = room.game;
   const ready = useReady();
   const ranking = podium.flatMap(id => room.players.find(p => p.playerId === id) ?? []);
-  const awards = [
+  const records = [
     { label: "💫 Más tropiezos", key: "trips" },
     { label: "⭐ Más puntos bonus", key: "bonus" },
     { label: "🦈 Más eliminaciones", key: "eliminations" },
   ] as const;
   return <main className="stage tournament">
+    {celebrating && <Confetti/>}
     <Banner tag="Olimpiadas del Caos" title="Podio final"/>
     <Winners order={podium} players={room.players}/>
+    <TournamentAwards room={room}/>
     <div className="panel results-panel">
       <table>
         <thead><tr><th>Clasificación</th>{raceResults.map(r => <th key={r.raceNumber}>C{r.raceNumber}</th>)}<th>Total</th></tr></thead>
@@ -92,18 +115,22 @@ export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }
           <td>{p.totalPoints}</td>
         </tr>)}</tbody>
       </table>
-      <div className="awards">
-        {awards.map(({ label, key }) => {
+      <details className="tournament-records">
+        <summary>Estadísticas del torneo</summary>
+        <div className="awards">
+        {records.map(({ label, key }) => {
           const totals = ranking.map(p => raceResults.reduce((sum, r) => sum + (key === "bonus" ?
             r.race.runners.find(a => a.playerId === p.playerId)?.bonusPoints ?? 0 :
             room.stats[r.raceNumber]?.[p.playerId]?.[key] ?? 0), 0));
           const max = Math.max(...totals);
+          if (!max) return null;
           const leaders = ranking.filter((_, i) => totals[i] === max).map(playerLabel);
           return <div key={key}><b>{label}</b>
-            <span>{max ? leaders.join(" y ") + " · " + max : "Nadie · 0"}</span>
+            <span>{leaders.join(" y ")} · {max}</span>
           </div>;
         })}
-      </div>
+        </div>
+      </details>
     </div>
     {room.self.isHost ? <button className="button gold" disabled={!ready} onClick={() => send({ type: "REQUEST_REMATCH" })}>
       <RotateCcw/>Revancha en la sala

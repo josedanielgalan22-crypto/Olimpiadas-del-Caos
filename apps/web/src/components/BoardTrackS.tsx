@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeftRight, Skull, X } from "lucide-react";
-import { boards, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
+import { boards, moveDistance, stepDurationMs, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
 import { playerLabel, type Race } from "../store/room.js";
 import type { Playback } from "../services/animationQueue.js";
 import { scrollForGame } from "../services/activity.js";
@@ -28,18 +28,22 @@ export function BoardTrackS({ race, players, playback }: {
   const tile = (n: number) => uiTheme.tiles[n === board.startIndex ? "START" : n === board.finishIndex ? "FINISH" :
     board.specialTiles.find(t => t.index === n)?.type ?? "NORMAL"];
   const warp = board.specialTiles.find(t => t.type === "WARP");
+  const movement = step?.kind === "RUNNER_MOVED" ? step : null;
+  const moveMs = movement ? stepDurationMs(movement) / (movement.moveStyle ? 1 : moveDistance(movement))
+    : uiTheme.animationTimingsMs.stepMovePerTile;
   useEffect(() => {
     const el = viewport.current;
     if (el && focus !== undefined && el.scrollWidth > el.clientWidth) {
       const center = tilePoint(focus).x / 1100 * el.scrollWidth;
-      scrollForGame(el, { left: center - el.clientWidth / 2, behavior: "smooth" });
+      scrollForGame(el, { left: center - el.clientWidth / 2,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     }
   }, [focus]);
   useEffect(() => { show(null); }, [race.activePlayerId]);
 
-  return <section className="track-shell" aria-label={board.name}>
+  return <section className="track-shell" data-tile={step?.tileType} aria-label={board.name}>
     <div className="track-viewport" ref={viewport}>
-      <div className="track" style={{ "--move-time": uiTheme.animationTimingsMs.stepMovePerTile + "ms",
+      <div className="track" style={{ "--move-time": moveMs + "ms",
         "--toast-time": uiTheme.animationTimingsMs.toastDuration + "ms" } as CSSProperties}>
         <svg className="track-lines" viewBox={viewBox} preserveAspectRatio="none" aria-hidden>
           <path d="M60 82H1024C1110 82 1110 222 1024 222H76C-10 222 -10 362 76 362H1040"
@@ -64,14 +68,18 @@ export function BoardTrackS({ race, players, playback }: {
         {tokens.map(({ runner: r, index, crowded, attached, x, y }) => {
           const owner = player(r.playerId);
           const active = r.playerId === current;
+          const motion = movement && active ? movement.moveStyle ?? "hop"
+            : playback.swapPartner === r.playerId ? "SWAP_PARTNER" : undefined;
           const shake = step?.fxId === "FX_PUSH_BACK" && step.targetPlayerIds?.includes(r.playerId);
           const theme = uiTheme.archetypes[athleteById(r.athleteId).archetype];
           return <div key={r.playerId} id={"runner-" + r.playerId} className={["token", crowded && "small", active && "active",
             r.isTripped && "tripped", shake && "shaken"].filter(Boolean).join(" ")}
+            data-motion={motion} data-parity={r.position % 2}
             aria-label={playerLabel(owner) + " · " + athleteById(r.athleteId).name + " · " + r.position}
             style={{ ...asPercent({ x, y }), zIndex: 8 - index, borderColor: playerColor(owner), backgroundColor: theme.bg }}>
             <Artwork id={r.athleteId}/>
-            {r.isTripped && <span className="token-state" aria-label="Tropezado">💫</span>}
+            {motion === "hop" && <span key={r.position} className="landing-dust" aria-hidden/>}
+            {r.isTripped && <span className="dizzy-stars" aria-label="Tropezado"><i>★</i><i>★</i><i>★</i></span>}
             {attached && <span id={"runner-" + attached.playerId} className="attached" aria-label={"Garrapata pegada a " + playerLabel(owner)}>
               <Artwork id={attached.athleteId}/>
             </span>}
@@ -81,7 +89,9 @@ export function BoardTrackS({ race, players, playback }: {
         })}
         {step && <FxLayer key={step.stepId} step={step} tokens={tokens} originId={originId}/>}
         {tokens.map(({ runner, attached, x, y }) => {
-          const messages = toasts.filter(t => t.actorPlayerId === runner.playerId || t.actorPlayerId === attached?.playerId);
+          // La crónica conserva los dos destinos del intercambio. En pista destaca el último efecto.
+          const messages = toasts.filter(t => (t.actorPlayerId === runner.playerId || t.actorPlayerId === attached?.playerId)
+            && !t.moveStyle).slice(-1);
           if (!messages.length) return null;
           const below = y < 115;
           return <div key={runner.playerId} className={"toast-stack" + (below ? " below" : "")}

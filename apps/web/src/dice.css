@@ -39,6 +39,33 @@
   box-shadow: inset 0 1px 2px #190543aa;
 }
 .dice-reel { display: block; height: 100%; animation: roll-faces steps(7,end) both; }
+.dice-roller[data-rolling=true] .dice-cube { animation: tumble ease-out both; }
+.dice-unit[data-result] .dice-cube { animation: settle .32s ease-out both; }
+.dice-unit[data-result="1"] { animation: unlucky .31s ease-out; }
+.dice-unit[data-result="6"] .dice-cube {
+  background: linear-gradient(135deg,#fffbe9,#ffd348);
+  border-color: #ffb90a;
+  box-shadow: inset 0 -4px #ffae00,0 0 16px 3px #ffd432;
+}
+.six-sparks {
+  position: absolute; inset: -42%; pointer-events: none; border-radius: 50%;
+  background: repeating-conic-gradient(#ffeb70 0deg 5deg,transparent 5deg 30deg);
+  mask-image: radial-gradient(transparent 46%, black 47% 65%,transparent 66%);
+  animation: six-flash .35s ease-out both;
+}
+@keyframes tumble {
+  from { transform: translateY(3px) rotate(-495deg) scale(.64); }
+  65% { transform: translateY(-9px) rotate(-125deg) scale(1.09); }
+  to { transform: none; }
+}
+@keyframes settle {
+  0% { transform: scale(1.14,.86); }
+  42% { transform: translateY(-6px) scale(.94,1.08); }
+  72% { transform: scale(1.05,.95); }
+  100% { transform: none; }
+}
+@keyframes unlucky { 20%,60% { transform: translateX(-5px); } 40%,80% { transform: translateX(4px); } }
+@keyframes six-flash { from { transform: scale(.8); } to { transform: scale(1.45) rotate(25deg); opacity: 0; } }
 @keyframes roll-faces { from { transform: translateY(0); } to { transform: translateY(-700%); } }
 .dice-value {
   display: grid;
@@ -57,6 +84,11 @@
 .order-result li { padding-block: 4px; }
 .order-result .dice-value { font-size: 13px; height: 19px; min-width: 19px; }
 .turn-bar.watching { min-height: 88px; padding: 9px 16px; }
+.turn-bar.watching:has(.dice-roller) {
+  position: sticky;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 15;
+}
 .turn-bar.watching strong { color: #ffdc4c; font: 23px var(--display); max-width: 46%; }
 .turn-bar.watching > span:not(.dice-roller) { text-align: center; }
 .view-track { display: inline-flex; align-items: center; gap: 7px; padding: 6px; }
@@ -92,5 +124,6 @@
   .turn-bar.watching .dice-roller { --side: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dice-reel { animation: none; }
+  .dice-roller *, .dice-reel { animation: none !important; }
+  .six-sparks { display: none; }
 }

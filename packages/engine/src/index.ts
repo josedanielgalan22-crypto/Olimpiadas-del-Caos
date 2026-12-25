@@ -8,3 +8,4 @@ export {
 export { powerRegistry } from "./powers/index.js";
 export * from "./turnPipeline.js";
 export * from "./tournament.js";
+export * from "./awards.js";

@@ -1,9 +1,9 @@
-import { athletes, tournamentConfig, type AthleteId, type ClientCommand, type ServerEvent } from "@olimpiadas/shared";
+import { athletes, tournamentConfig, uiTheme, type AthleteId, type ClientCommand, type ServerEvent } from "@olimpiadas/shared";
 import { io, type Socket } from "socket.io-client";
 import { create } from "zustand";
 import { AnimationQueue, idlePlayback, type Playback } from "../services/animationQueue.js";
 import { announceAthlete, cancelSpeech, unlockAudio } from "../services/tts.js";
-import { playIntro, playPower, silenceSounds } from "../services/audio.js";
+import { playCue, playIntro, playPower, setSoundMuted, silenceSounds } from "../services/audio.js";
 import { observeActivity } from "../services/activity.js";
 import { isPassive, playerLabel, readRoom, type EventOf, type Room } from "./room.js";
 import { readSession, saveSession } from "./session.js";
@@ -25,13 +25,15 @@ interface State {
   card: EventOf<"REVEAL_CARD_SHOW"> | null;
   zoom: AthleteId | null;
   playback: Playback;
+  liveRolls: string[];
+  celebrating: boolean;
   warning: { until: number; pausedAt?: number } | null;
   abortMessage: string;
 }
 
 const empty = {
   room: null, order: null, turn: null, card: null, zoom: null,
-  warning: null, pending: null, abortMessage: "", playback: idlePlayback,
+  warning: null, pending: null, abortMessage: "", playback: idlePlayback, liveRolls: [], celebrating: false,
 };
 
 export const useGame = create<State>(() => ({
@@ -39,9 +41,32 @@ export const useGame = create<State>(() => ({
 }));
 
 const { getState: get, setState: set } = useGame;
+setSoundMuted(get().muted);
+useGame.subscribe((now, before) => {
+  if (now.muted !== before.muted) setSoundMuted(now.muted);
+});
 const animations = new AnimationQueue(playback => set({ playback }), () => {
   if (!get().muted) playPower();
-});
+}, playCue);
+let rollTimer: ReturnType<typeof setTimeout> | undefined;
+function orderFeedback(rolls: Record<string, number>) {
+  const { diceRollSpin, diceResultHold } = uiTheme.animationTimingsMs;
+  // Una ronda simultánea suena una sola vez, aunque incluya seis dados.
+  if (!get().liveRolls.length) playCue({ type: "spin", duration: diceRollSpin });
+  clearTimeout(rollTimer);
+  set({ liveRolls: Object.keys(rolls) });
+  rollTimer = setTimeout(() => {
+    playCue({ type: "result", values: Object.values(rolls) });
+    rollTimer = setTimeout(() => set({ liveRolls: [] }), diceResultHold);
+  }, diceRollSpin);
+}
+
+function stopFeedback() {
+  clearTimeout(rollTimer);
+  silenceSounds();
+  set({ liveRolls: [], celebrating: false });
+  clearPlayback();
+}
 let stagedSteps: EventOf<"ANIMATION_BATCH">["steps"] = [];
 function clearPlayback() {
   stagedSteps = [];
@@ -69,7 +94,6 @@ export function toggleMute() {
   const muted = !get().muted;
   set({ muted });
   if (muted) {
-    silenceSounds();
     cancelSpeech();
   }
   else {
@@ -79,7 +103,7 @@ export function toggleMute() {
 }
 
 function resetSession(message?: string) {
-  clearPlayback();
+  stopFeedback();
   auth = undefined;
   saveSession();
   cancelSpeech();
@@ -89,11 +113,15 @@ function resetSession(message?: string) {
 function sync(event: EventOf<"ROOM_STATE_SYNC">) {
   const { room, sessionToken } = readRoom(event);
   if (sessionToken) {
+    stopFeedback();
     auth = { roomCode: room.roomCode, sessionToken };
     saveSession(auth);
   }
   const prev = get();
   const changed = prev.room?.phase !== room.phase;
+  const celebrating = room.phase === "TOURNAMENT_PODIUM" && !sessionToken &&
+    (prev.celebrating || prev.room?.phase === "RACE_RESULTS");
+  if (celebrating && !prev.celebrating) playCue({ type: "victory" });
   if (changed && prev.card) cancelSpeech();
   if (room.phase === "RACE_ACTIVE" || room.phase === "RACE_RESULTS") {
     const race = room.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)!.race;
@@ -120,7 +148,7 @@ function sync(event: EventOf<"ROOM_STATE_SYNC">) {
   const available = room.phase === "DRAFT_1_PICKING" || room.phase === "DRAFT_2_PICKING"
     ? room.game.draft.remainingPool : [];
   set({
-    room, status: "ready", warning,
+    room, status: "ready", warning, celebrating,
     zoom: prev.zoom && available.includes(prev.zoom) ? prev.zoom : null,
     ...(changed && { card: null, order: null, turn: null }),
   });
@@ -137,12 +165,19 @@ export function receive(event: ServerEvent) {
       break;
     case "ORDER_ROLL_PROMPT": return set({ order: event });
     case "ORDER_ROLL_PRIVATE":
-      if (room && (room.phase === "DRAFT_1_ORDER_ROLL" || room.phase === "DRAFT_2_ORDER_ROLL" ||
+      if (room?.phase === "RACE_RESULTS" && room.game.dice &&
+          room.game.dice.rollRounds.length + 1 === event.roundNumber) {
+        orderFeedback({ [room.self.playerId]: event.value });
+        set({ room: { ...room, game: { ...room.game, ownRoll: event.value } } });
+      } else if (room && (room.phase === "DRAFT_1_ORDER_ROLL" || room.phase === "DRAFT_2_ORDER_ROLL" ||
           room.phase === "RACE_1_ORDER_ROLL") && room.game.dice.rollRounds.length + 1 === event.roundNumber) {
+        orderFeedback({ [room.self.playerId]: event.value });
         set({ room: { ...room, game: { ...room.game, ownRoll: event.value } } });
       }
       break;
-    case "ORDER_ROLL_RESULT": return set({ order: null });
+    case "ORDER_ROLL_RESULT":
+      orderFeedback(event.rolls);
+      return set({ order: null });
     case "REVEAL_CARD_SHOW": {
       if (card?.draftNumber === event.draftNumber && card.cardIndex === event.cardIndex &&
           card.athleteId === event.athleteId) return;
@@ -182,7 +217,7 @@ export function receive(event: ServerEvent) {
       break;
     }
     case "MATCH_ABORTED":
-      clearPlayback();
+      stopFeedback();
       cancelSpeech();
       return set({ abortMessage: event.message, zoom: null, warning: null, notice: null });
     case "ERROR_NOTICE":
@@ -218,7 +253,7 @@ export function connect() {
   });
   socket.on("connect_error", () => set({ status: "offline" }));
   socket.on("disconnect", reason => {
-    clearPlayback();
+    stopFeedback();
     cancelSpeech();
     set({ status: "offline", pending: null, card: null, order: null, turn: null });
     if (reason === "io server disconnect" && !auth) socket.connect();
@@ -234,7 +269,7 @@ export function connect() {
     window.removeEventListener("pageshow", resume);
     socket.removeAllListeners();
     socket.disconnect();
-    clearPlayback();
+    stopFeedback();
     cancelSpeech();
   };
 }

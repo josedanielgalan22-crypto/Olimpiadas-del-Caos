@@ -475,6 +475,17 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
   expect(a.state.phase).toBe("TOURNAMENT_PODIUM");
   expect(a.state.players[1]?.teamName).toBe("Rayo");
   expect(a.data.game.podium).toHaveLength(2);
+  const { totals, awards } = a.state.payload as { totals: object; awards: { count: number }[] };
+  expect(awards).toHaveLength(3);
+  expect(awards.every(award => award.count > 0)).toBe(true);
+  expect(totals).toMatchObject({ [a.id]: { sixes: expect.any(Number), powers: expect.any(Number) } });
+  rooms.disconnect(b);
+  const recovered = new Peer();
+  rooms.reconnect(recovered, a.state.roomCode, b.token);
+  expect(recovered.state.payload).toMatchObject({ totals, awards });
+  expect(recovered.all("ANIMATION_BATCH")).toHaveLength(0);
+  rooms.disconnect(recovered);
+  rooms.reconnect(b, a.state.roomCode, b.token);
   expect(a.all("RACE_LINEUP_REVEALED").map(e => e.raceNumber)).toEqual([1, 2, 3, 4]);
   tick(120_000);
   expect(a.all("AFK_WARNING")).toHaveLength(0);

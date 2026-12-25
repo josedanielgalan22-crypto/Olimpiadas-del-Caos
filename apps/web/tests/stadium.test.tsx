@@ -127,3 +127,24 @@ it("separa puesto, casillas y poderes y reserva la revancha al anfitrión", () =
   expect(html).toContain("Ada · 3");
   expect(renderToStaticMarkup(<TournamentPodium room={{ ...podium, self: other }}/>)).not.toContain("Revancha");
 });
+
+it("los tres premios identifican al equipo y al último atleta con cantidades reales", () => {
+  const result = { raceNumber: 4, points: { a: 7, b: 2 }, race, standings: ["a", "b"] };
+  const podium: RoomAt<"TOURNAMENT_PODIUM"> = { ...room, phase: "TOURNAMENT_PODIUM",
+    players: [{ ...self, teamName: "Las Rayas" }, other],
+    game: { ...game, raceResults: [{ ...result, raceNumber: 1, race: { ...race, runners: [] } }, result], podium: ["a","b"] },
+    awards: [
+      { kind: "bombs", count: 3, playerId: "a" }, { kind: "sixes", count: 1, playerId: "b" },
+      { kind: "powers", count: 8, playerId: "b" },
+    ],
+  };
+  const html = renderToStaticMarkup(<TournamentPodium room={podium}/>);
+  expect(html.match(/<article>/g)).toHaveLength(3);
+  expect(html).toContain("Ada de Las Rayas");
+  expect(html).not.toContain("Bea de ");
+  expect(html).toContain("Explotó 3 veces");
+  expect(html).toContain("Sacó un 6 una vez");
+  expect(html).toContain("Activó su poder 8 veces");
+  expect(html).toContain("/assets/athletes/ath_31.png");
+  expect(html).toContain("/assets/athletes/ath_19.png");
+});

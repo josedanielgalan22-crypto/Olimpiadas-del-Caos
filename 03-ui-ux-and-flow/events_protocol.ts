@@ -67,6 +67,10 @@ export interface AnimationStep {
   fxId?: AnimationFxId;
   fromTile?: number;
   toTile?: number;
+  tileType?: "BOOST" | "BACK" | "TRIP" | "BONUS_PT" | "SWAP" | "RESET_START" | "WARP";
+  // SWAP y su pareja son dos desplazamientos lógicos en el mismo intervalo visual.
+  moveStyle?: "RESET_START" | "WARP" | "SWAP" | "SWAP_PARTNER";
+  lastPositionSeq?: number;
   diceValues?: number[];
   deltaPoints?: number;
   toastText: string;

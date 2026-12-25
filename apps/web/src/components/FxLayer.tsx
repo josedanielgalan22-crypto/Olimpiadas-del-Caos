@@ -69,14 +69,55 @@ function ScoreFlight({ step }: { step: AnimationStep }) {
   return createPortal(<span ref={star} className="score-flight" aria-hidden>⭐ +{step.deltaPoints}</span>, document.body);
 }
 
+function TileFx({ step }: { step: AnimationStep }) {
+  const kind = step.tileType ?? step.moveStyle;
+  const start = tilePoint(step.fromTile!);
+  const end = tilePoint(step.toTile ?? step.fromTile!);
+  const middleRow = step.fromTile! >= 11 && step.fromTile! <= 20;
+  const direction = (middleRow ? -1 : 1) * (kind === "BACK" ? -1 : 1);
+  const at = (p: Point) => "translate(" + p.x + " " + (p.y - 20) + ")";
+  return <svg className="fx-layer tile-fx" viewBox={viewBox} preserveAspectRatio="none" aria-hidden
+    data-fx={kind} style={{ "--fx-time": stepDurationMs(step) + "ms" } as CSSProperties}>
+    {kind === "RESET_START" && <g transform={at(start)}>
+      <circle className="shock" r="52" stroke="#ff551e" strokeWidth="12" fill="#ffb01c"/>
+      {Array.from({ length: 14 }, (_, i) => <g key={i} transform={"rotate(" + i * 360 / 14 + ")"}>
+        <path className="ember" d="M-5 0 L0 -28 L6 -4 Z" fill={["#ff4c11","#ffcc24","#fff6ad"][i % 3]}
+          style={{ "--reach": -(55 + i % 4 * 13) + "px" } as CSSProperties}/>
+      </g>)}
+      <path className="shock" d="M-45 0 -12 -10 -24 -34 0 -14 28 -40 16 -7 48 0 15 11 19 39 -5 16 -33 32 -17 8Z" fill="#fff9ce"/>
+    </g>}
+    {kind === "SWAP" && <g className="swap-link" fill="none" strokeWidth="6" strokeLinecap="round">
+      {link("FX_SWAP_TELEPORT", { ...start, y: start.y - 25 }, { ...end, y: end.y - 25 })}
+    </g>}
+    {kind === "WARP" && [start, end].map((p, i) => <g key={i} transform={at(p)}>
+      <g className="portal" fill="none" strokeWidth="6" strokeLinecap="round">
+        <circle r="42" stroke={i ? "#ff8ff8" : "#6bfcff"} strokeDasharray="49 17"/>
+        <circle r="32" stroke="#fff" strokeWidth="3" strokeDasharray="12 13"/>
+        <path d="M-20 1Q-15 -25 6 -19T19 8T-6 14T-1 -3" stroke="#b285ff"/>
+      </g>
+    </g>)}
+    {kind === "BONUS_PT" && <g transform={at(start)}>
+      <circle className="shock" r="48" stroke="#ffcc0e" strokeWidth="7" fill="#fff58555"/>
+      <g className="coin"><circle r="26" fill="#ffb211" stroke="#fff48d" strokeWidth="5"/>
+        <path d="M0 -18 5 -5 19 -5 8 4 12 17 0 10 -12 17 -8 4 -19 -5 -5 -5Z" fill="#fffbd0"/></g>
+    </g>}
+    {(kind === "BOOST" || kind === "BACK") && <g transform={at(start) + " scale(" + direction + " 1)"}>
+      <g className="burst" stroke={kind === "BOOST" ? "#fff885" : "#ff746d"} strokeWidth="9" strokeLinecap="round" fill="none">
+        <path d="M-40 20 L-17 0 -40 -20 M-10 20 L13 0 -10 -20 M20 20 L43 0 20 -20"/>
+      </g>
+    </g>}
+  </svg>;
+}
+
 export function FxLayer({ step, tokens, originId }: { step: AnimationStep; tokens: Place[]; originId?: string }) {
   if (step.kind === "POINTS_AWARDED" && typeof document !== "undefined") return <ScoreFlight step={step}/>;
-  const warp = step.kind === "TILE_TRIGGERED" && step.fromTile === 12 && step.toTile === 18;
-  const fx = step.fxId ?? (warp ? "FX_SWAP_TELEPORT" : step.kind === "RUNNER_TRIPPED" ? "FX_TRIP_STARS" : undefined);
+  if (step.fromTile !== undefined && (step.moveStyle === "SWAP" || step.moveStyle === "WARP" ||
+      (step.tileType && step.tileType !== "TRIP" && step.tileType !== "SWAP"))) return <TileFx step={step}/>;
+  const fx = step.fxId ?? (step.kind === "RUNNER_TRIPPED" ? "FX_TRIP_STARS" : undefined);
   const find = (id?: string) => tokens.find(t => t.runner.playerId === id || (id && t.attached?.playerId === id));
   const actor = find(step.actorPlayerId);
   if (!fx || !actor) return null;
-  const targets: Point[] = warp ? [tilePoint(18)] : (step.targetPlayerIds ?? []).flatMap(id => find(id) ?? []);
+  const targets: Point[] = (step.targetPlayerIds ?? []).flatMap(id => find(id) ?? []);
   const source = find(originId);
   if (!targets.length && fx === "FX_REACTION_PING" && source) targets.push(source);
   const atTarget = ["FX_AURA_DEBUFF", "FX_PUSH_BACK", "FX_TRIP_STARS", "FX_CHOMP_AND_SCORE"].includes(fx);

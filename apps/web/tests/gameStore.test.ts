@@ -81,6 +81,37 @@ it("la sincronización no repite los sonidos ni avisos y el silencio se aplica i
   }
 });
 
+it("reconectar corta el giro pendiente y la celebración solo se reproduce al entrar al podio en directo", () => {
+  const sound = vi.spyOn(audio, "playCue");
+  const race = { activePlayerId: "a", runners: [] };
+  const game = { race, raceResults: [{ race, raceNumber: 4 }], podium: ["a", "b"] };
+  try {
+    sync("RACE_ACTIVE", { game });
+    receive({ type: "ANIMATION_BATCH", steps: [
+      { kind: "DICE_ROLLED", actorPlayerId: "a", stepId: "d", diceValues: [6], feedText: "6", toastText: "6" },
+      { kind: "RUNNER_MOVED", actorPlayerId: "a", stepId: "m", fromTile: 0, toTile: 6, feedText: "+6", toastText: "+6" },
+    ] });
+    sync("RACE_ACTIVE", { game });
+    expect(state().playback.rolling).toBe(true);
+    vi.advanceTimersByTime(200);
+    sync("RACE_ACTIVE", { game, sessionToken: "restaurada" });
+    vi.advanceTimersByTime(5000);
+    expect(state().playback.step).toBeNull();
+    expect(state().playback.feed).toEqual([]);
+    expect(sound).not.toHaveBeenCalledWith(expect.objectContaining({ type: "result" }));
+    sync("RACE_RESULTS", { game });
+    sync("TOURNAMENT_PODIUM", { game });
+    expect(state().celebrating).toBe(true);
+    sync("TOURNAMENT_PODIUM", { game });
+    sync("TOURNAMENT_PODIUM", { game, sessionToken: "restaurada" });
+    expect(state().celebrating).toBe(false);
+    expect(sound.mock.calls.filter(([cue]) => cue.type === "victory")).toHaveLength(1);
+  } finally {
+    sync("LOBBY");
+    sound.mockRestore();
+  }
+});
+
 it("conserva el token privado entre sincronizaciones y ajusta la hora del servidor al reloj local", () => {
   sync("LOBBY", { sessionToken: "privado", expiresAt: null });
   sync("DRAFT_1_ORDER_ROLL");
@@ -105,6 +136,34 @@ it("muestra la tirada propia y olvida su valor al pasar al desempate", () => {
   expect(state().room?.game).not.toHaveProperty("ownRoll");
   receive({ type: "ORDER_ROLL_PRIVATE", roundNumber: 1, value: 5 });
   expect(state().room?.game).not.toHaveProperty("ownRoll");
+});
+
+it("anima el dado de desempate final en privado y después la ronda pública sin repetirla al volver", () => {
+  const sound = vi.spyOn(audio, "playCue");
+  const dice = { groups: [["a", "b"]], rollRounds: [] };
+  const game = { raceResults: [{ race: { runners: [] } }], dice };
+  const round = { rolls: { a: 6, b: 1 }, tiedGroups: [] };
+  const done = { ...game, dice: { ...dice, rollRounds: [round] } };
+  try {
+    sync("RACE_RESULTS", { game });
+    receive({ type: "ORDER_ROLL_PRIVATE", roundNumber: 1, value: 6 });
+    expect(state().liveRolls).toEqual(["a"]);
+    vi.advanceTimersByTime(700);
+    expect(sound).toHaveBeenLastCalledWith({ type: "result", values: [6] });
+    vi.advanceTimersByTime(350);
+    receive({ type: "ORDER_ROLL_RESULT", ...round });
+    sync("RACE_RESULTS", { game: done });
+    expect(state().liveRolls).toEqual(["a", "b"]);
+    vi.advanceTimersByTime(700);
+    expect(sound).toHaveBeenLastCalledWith({ type: "result", values: [6, 1] });
+    sync("RACE_RESULTS", { game: done, sessionToken: "restaurada" });
+    expect(state().liveRolls).toEqual([]);
+    vi.runAllTimers();
+    expect(sound).toHaveBeenCalledTimes(4);
+  } finally {
+    sync("LOBBY");
+    sound.mockRestore();
+  }
 });
 
 it("descarta credenciales rechazadas sin volver a crear una sala", () => {

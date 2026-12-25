@@ -120,7 +120,7 @@ export interface MoveResult {
 
 interface LandingEffects {
   trigger(tile: SpecialTile): void;
-  move(to: number, teleport: boolean): void;
+  move(to: number, teleport?: "WARP" | "RESET_START"): void;
   swap(other: Runner): void;
   trip(): void;
   award(points: number): void;
@@ -144,10 +144,10 @@ export function applyLanding(
   switch (tile.type) {
     case "BOOST":
     case "BACK":
-      return effects.move(runner.position + tile.value, false);
+      return effects.move(runner.position + tile.value);
     case "WARP":
     case "RESET_START":
-      return effects.move(tile.targetIndex, true);
+      return effects.move(tile.targetIndex, tile.type);
     case "TRIP":
       return effects.trip();
     case "BONUS_PT":

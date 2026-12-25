@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
-  createTournament, pendingAction, playerView, transition, type EngineEvent, type RngProvider,
+  createTournament, pendingAction, playerView, selectAwards, tournamentTotals, transition, type EngineEvent, type RngProvider,
   type TournamentAction, type TournamentState, type Transition,
 } from "@olimpiadas/engine";
 import { teamNameSchema, tournamentConfig, type LobbyPlayer, type ServerEvent, type TournamentStats } from "@olimpiadas/shared";
@@ -92,6 +92,8 @@ function visibleGame(game: TournamentState | null, id: string) {
 
 function sync(room: Room, initial?: Seat, recipients: Iterable<Seat> = room.seats.values()) {
   const players = Array.from(room.seats.values(), seat => seat.player);
+  const totals = room.game ? tournamentTotals(room.game, room.stats) : undefined;
+  const awards = room.game?.phase === "TOURNAMENT_PODIUM" && totals ? selectAwards(room.game.podium, totals) : undefined;
   for (const seat of recipients) {
     if (!seat.connection) continue;
     const selfId = seat.player.playerId;
@@ -101,7 +103,7 @@ function sync(room: Room, initial?: Seat, recipients: Iterable<Seat> = room.seat
       payload: {
         selfId, ...(initial === seat && { sessionToken: seat.sessionToken }),
         game: visibleGame(room.game, selfId), expiresAt: room.timers.deadline?.expiresAt ?? null,
-        serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats,
+        serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats, totals, awards,
         afkSecondsRemaining: room.timers.warning(selfId, Date.now()) ?? null,
       },
     });

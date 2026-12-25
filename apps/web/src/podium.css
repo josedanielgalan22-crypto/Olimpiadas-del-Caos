@@ -1,0 +1,61 @@
+.stage.tournament { max-width: 990px; padding-block: 74px 28px; gap: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .winners[data-celebrating=true] li { animation: podium-rise .45s cubic-bezier(.2,.8,.36,1.35) backwards; }
+}
+@keyframes podium-rise { from { transform: translateY(22px) scale(.93); } to { transform: none; } }
+.tournament .results-panel { max-width: 850px; }
+.honors { width: 100%; }
+.honors h2 {
+  font: clamp(24px, 3.9vh, 36px)/1.1 var(--display); color: #ffda32;
+  text-shadow: 0 3px #241256; margin: 0 0 11px;
+}
+.honors > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.honors article {
+  --award: #ffd13b; --paper: #fff3ae;
+  position: relative; overflow: hidden; min-width: 0;
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  border: 3px solid var(--award); border-radius: 20px; box-shadow: 0 5px #1e0e46;
+  background: linear-gradient(125deg,#492589,#251452 78%); padding: 14px 11px;
+}
+.honors article:nth-child(2) { --award: #69f2fb; --paper: #c4faff; }
+.honors article:nth-child(3) { --award: #ff90cb; --paper: #ffdaef; }
+.honor-portrait {
+  position: relative; border-radius: 50%; border: 3px solid var(--award); background: var(--paper);
+  transform: rotate(-7deg); flex-shrink: 0;
+}
+.honor-portrait .artwork { width: 65px; height: 65px; font-size: 46px; }
+.honor-portrait > span {
+  position: absolute; right: -7px; bottom: -7px; font-size: 21px; line-height: 1;
+  background: var(--award); border-radius: 50%; padding: 3px; border: 2px solid var(--ink);
+}
+.honors article > div:last-child { min-width: 0; overflow-wrap: anywhere; line-height: 1.15; }
+.honors h3 { font: 21px/1.05 var(--display); color: var(--award); }
+.honors strong { display: block; font-size: 16px; font-weight: 1000; margin: 4px 0; }
+.honors p { font-size: 14px; color: #e8e1ff; }
+.tournament-records summary { cursor: pointer; margin-top: 9px; color: #5420ad; }
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 18; }
+.confetti i {
+  position: absolute; top: -20px; width: 7px; height: 13px;
+  background: #ffcf22; animation: confetti-drop linear both;
+}
+.confetti i:nth-child(4n) { background: #ff68a2; }
+.confetti i:nth-child(4n+1) { background: #63eef3; border-radius: 50%; height: 8px; }
+.confetti i:nth-child(4n+2) { background: #baee42; }
+@keyframes confetti-drop {
+  0% { transform: translate(0,0) rotate(0deg); }
+  45% { transform: translate(var(--sway),48vh) rotate(405deg) rotateY(290deg); }
+  100% { transform: translate(0,110vh) rotate(810deg) rotateY(650deg); }
+}
+@media (max-width: 850px) {
+  .honors > div { grid-template-columns: 1fr; max-width: 470px; margin: auto; }
+  .honors article { padding: 8px 11px 10px; gap: 15px; }
+  .honors h3 { font-size: 19px; }
+  .honors strong { font-size: 14px; margin: 2px 0; }
+  .honor-portrait .artwork { width: 53px; height: 53px; font-size: 40px; }
+  .honor-portrait > span { font-size: 16px; }
+  .confetti i:nth-child(n+28) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
+  .confetti i { animation: none; }
+}

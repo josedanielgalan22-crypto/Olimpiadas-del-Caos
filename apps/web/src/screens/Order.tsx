@@ -7,6 +7,7 @@ import { playerLabel, type OrderRoom, type RevealRoom, type RoomAt } from "../st
 
 // Al resolver el último dado el servidor cambia de fase en el mismo envío.
 export function OrderResult({ room }: { room: RevealRoom | RoomAt<"RACE_LINEUP_SELECT"> }) {
+  const live = useGame(s => s.liveRolls);
   const history = room.game.orderHistory.at(-1);
   if (!history) return null;
   return <ol className="order-result" aria-label="Orden de salida">
@@ -17,7 +18,7 @@ export function OrderResult({ room }: { room: RevealRoom | RoomAt<"RACE_LINEUP_S
       return <li key={id}>
         <span className="truncate" title={playerLabel(player)}>{playerLabel(player)}</span>
         <span title={"Tiradas " + values.join(", ")}>
-          {values.length > 0 && <DiceRoller values={[values.at(-1)!]}/>}
+          {values.length > 0 && <DiceRoller values={[values.at(-1)!]} live={live.includes(id)}/>}
         </span>
       </li>;
     })}
@@ -25,6 +26,7 @@ export function OrderResult({ room }: { room: RevealRoom | RoomAt<"RACE_LINEUP_S
 }
 
 export function Order({ room }: { room: OrderRoom }) {
+  const live = useGame(s => s.liveRolls);
   const prompt = useGame(s => s.order);
   const ready = useReady();
   const { dice, rolledIds, ownRoll } = room.game;
@@ -51,7 +53,7 @@ export function Order({ room }: { room: OrderRoom }) {
             <Avatar player={player}/>
             <strong className="truncate w-full" title={playerLabel(player)}>{playerLabel(player)}</strong>
             {value === undefined ? <div className="die">?</div> :
-              <DiceRoller key={round + "-" + rolled} values={[value]}
+              <DiceRoller key={round + "-" + rolled} values={[value]} live={live.includes(id)}
                 rolling={!rolled && previous !== dice.rollRounds.at(-1) ? false : undefined}/>}
             <span>{resolved ? "Clasificado" : rolled ? mine ? "Tu tirada" : "Dado lanzado" :
               tied ? "Empate" : mine ? "Tu dado" : "Esperando"}</span>

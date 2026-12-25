@@ -217,10 +217,10 @@ export class PowerRuntime {
     }
   }
 
-  private place(runner: Runner, toTile: number) {
+  private place(runner: Runner, toTile: number, style?: TurnStep["moveStyle"]) {
     const from = runner.position;
     applyMovements(this.race, [{ playerId: runner.playerId, toTile }]);
-    this.recordMove(runner, from);
+    this.recordMove(runner, from, style);
   }
 
   private swap(owner: Runner, other: Runner) {
@@ -228,15 +228,17 @@ export class PowerRuntime {
     const from = owner.position;
     const to = other.position;
     applyMovements(this.race, [{ playerId: other.playerId, toTile: from }, { playerId: owner.playerId, toTile: to }]);
-    this.recordMove(other, to);
-    this.recordMove(owner, from);
+    this.recordMove(other, to, "SWAP");
+    this.recordMove(owner, from, "SWAP_PARTNER");
     this.reactiveMove(other, from, to);
     this.reactiveMove(owner, to, from);
   }
 
-  private recordMove(runner: Runner, fromTile: number) {
+  private recordMove(runner: Runner, fromTile: number, moveStyle?: TurnStep["moveStyle"]) {
     if (runner.position === fromTile) return;
-    this.step("RUNNER_MOVED", runner, `Casilla ${runner.position}`, { fromTile, toTile: runner.position });
+    this.step("RUNNER_MOVED", runner, `Casilla ${runner.position}`, {
+      fromTile, toTile: runner.position, lastPositionSeq: runner.lastPositionSeq, moveStyle,
+    });
   }
 
   private notifyMove(runner: Runner, fromTile: number) {
@@ -262,12 +264,12 @@ export class PowerRuntime {
       if (turn.ignoreTile || actor.lastPositionSeq !== arrival) return;
       applyLanding(race, actor, race.turn!, visited, {
         trigger: tile => this.step("TILE_TRIGGERED", actor, uiTheme.tiles[tile.type].label, {
-          fromTile: tile.index, toTile: tile.index,
+          tileType: tile.type, fromTile: tile.index, toTile: "targetIndex" in tile ? tile.targetIndex : tile.index,
         }),
         move: (to, teleport) => {
           if (!teleport) return this.reactiveMove(actor, to);
           const from = actor.position;
-          this.place(actor, to);
+          this.place(actor, to, teleport);
           this.reactiveMove(actor, to, from);
         },
         swap: other => this.swap(actor, other),
