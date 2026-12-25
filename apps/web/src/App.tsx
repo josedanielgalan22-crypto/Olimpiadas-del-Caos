@@ -3,6 +3,8 @@ import { CircleHelp, LogOut, Menu, TimerReset, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AudioButton, Modal, RoomCode, useTimeLeft } from "./components/ui.js";
 import { Home } from "./screens/Home.js";
+import { InstallApp } from "./components/InstallApp.js";
+import { useInstall } from "./services/pwa.js";
 import { Lobby } from "./screens/Lobby.js";
 import { Order } from "./screens/Order.js";
 import { Draft, Reveal } from "./screens/Draft.js";
@@ -62,6 +64,7 @@ function Warning({ until }: { until: number }) {
 function Toolbar({ room }: { room: Room | null }) {
   const [dialog, show] = useState<"menu" | "confirm" | "help" | null>(null);
   const status = useGame(s => s.status);
+  const installMode = useInstall(s => s.mode);
   const ready = useReady();
   const close = () => show(null);
   const canLeave = room && room.phase !== "MATCH_ABORTED";
@@ -72,6 +75,7 @@ function Toolbar({ room }: { room: Room | null }) {
         <span className={"connection " + (online ? "online" : "")}>
           <i/>{online ? "En línea" : status === "offline" ? "Reconectando…" : "Conectando…"}
         </span>}
+      {!room && <InstallApp mode={installMode}/>}
       <nav className="flex items-center gap-3">
         <AudioButton/>
         {canLeave ?

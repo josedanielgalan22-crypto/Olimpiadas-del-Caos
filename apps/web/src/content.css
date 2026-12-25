@@ -7,7 +7,6 @@
   box-shadow: 0 4px #180937; padding: 8px 18px; font: 20px var(--display);
 }
 .home-center > .album-button { margin-bottom: -6px; }
-.album dialog:has(.enlarged) { padding-top: max(66px, calc(env(safe-area-inset-top) + 60px)); }
 .banner .album-button { margin-top: 15px; }
 .album-button:hover { border-color: #ffda32; }
 dialog.album {

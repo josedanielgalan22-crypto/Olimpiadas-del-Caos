@@ -1,0 +1,73 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+.app { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.home, .stage { min-height: calc(100svh - var(--safe-top) - var(--safe-bottom)); }
+.topbar { top: var(--safe-top); right: var(--safe-right); left: var(--safe-left); }
+.dialog-audio { top: calc(21px + var(--safe-top)); right: calc(2.25vw + var(--safe-right)); }
+dialog, dialog.album {
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  max-width: calc(100vw - var(--safe-left) - var(--safe-right));
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+}
+dialog.album {
+  max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 12px);
+  max-height: min(92dvh, 100dvh - var(--safe-top) - var(--safe-bottom) - 12px);
+}
+.album dialog:has(.enlarged) { padding-top: 66px; }
+.turn-bar.watching:has(.dice-roller), .power-dock { bottom: calc(10px + var(--safe-bottom)); }
+.turn-bar, .emote-bar, .power-dock { scroll-margin-block-end: calc(8px + var(--safe-bottom)); }
+html:has(.playing), body:has(.playing), .playing { overscroll-behavior-y: contain; }
+button, .track, .turn-bar, .emote-bar {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+@media (display-mode: standalone) {
+  .home, .stage { min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
+}
+.offline { text-align: center; font-size: 19px; line-height: 1.25; }
+
+/* La invitación no desplaza el formulario ni ocupa espacio durante la partida. */
+.install-app {
+  display: flex; align-items: center; background: #261256f5; color: #ffdf51;
+  border: 2px solid #ac8af9; border-radius: 24px; box-shadow: 0 3px #170c4099;
+}
+.install-app > button {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 40px; padding: 0 13px; font: 18px var(--display);
+}
+.install-app > button + button { color: #e5dcff; padding: 0 11px; border-left: 1px solid #ffffff47; }
+.install-app > button:hover { color: white; }
+@media (min-width: 760px) {
+  .install-app { margin-right: auto; margin-left: 14px; }
+}
+.install-app dialog { color: var(--ink); }
+.install-app .dialog-body img { border-radius: 16px; }
+.install-steps { display: grid; gap: 16px; text-align: left; }
+.install-steps li { display: flex; align-items: center; gap: 12px; }
+.install-steps svg { color: #672cdf; flex: none; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .dialog-audio { top: calc(12px + var(--safe-top)); right: calc(15px + var(--safe-right)); }
+}
+@media (max-width: 470px) {
+  .topbar:has(.install-app) .connection { gap: 0; padding: 8px; font-size: 0; }
+  .topbar:has(.install-app) nav { gap: 6px; }
+  .install-app > button { padding: 0 8px; font-size: 16px; gap: 5px; }
+  .install-app > button + button { padding: 0 9px; }
+}
+@media (max-width: 360px) {
+  .topbar:has(.install-app) { padding-inline: 10px; }
+  .install-app > button:first-child { white-space: nowrap; padding-inline: 10px; }
+  .install-app > button:first-child svg, .turn-bar > .button svg { display: none; }
+}
+@media (max-width: 700px) and (max-height: 680px) {
+  .stadium .track {
+    height: clamp(200px, 34svh - (var(--safe-top) + var(--safe-bottom)) / 2, 258px);
+  }
+}

@@ -86,7 +86,6 @@
 .turn-bar.watching { min-height: 88px; padding: 9px 16px; }
 .turn-bar.watching:has(.dice-roller) {
   position: sticky;
-  bottom: max(8px, env(safe-area-inset-bottom));
   z-index: 15;
 }
 .turn-bar.watching strong { color: #ffdc4c; font: 23px var(--display); max-width: 46%; }
@@ -106,7 +105,6 @@
   border-radius: 20px;
   padding: 9px 13px;
   position: sticky;
-  bottom: max(10px, env(safe-area-inset-bottom));
   z-index: 15;
 }
 .power-dock > div { flex: 1; min-width: 0; font: 19px var(--display); }

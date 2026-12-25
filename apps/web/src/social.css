@@ -87,7 +87,7 @@
   .broadcast .chaos-chip { flex-basis: auto; }
 }
 @media (max-width: 700px) {
-  .stage.stadium { padding-top: max(64px, env(safe-area-inset-top)); gap: 7px; }
+  .stage.stadium { padding-top: 64px; gap: 7px; }
   .broadcast { gap: 5px; }
   .commentary { gap: 6px; padding: 4px 6px 4px 4px; font-size: 13px; border-radius: 12px; }
   .commentary b { padding: 6px 5px; font-size: 12px; }
@@ -163,8 +163,8 @@
 }
 
 @media (max-width: 700px) and (max-height: 680px) {
-  .playing:has(.stadium) .topbar { padding-block: max(5px, env(safe-area-inset-top)) 5px; }
-  .stage.stadium { padding-top: calc(54px + env(safe-area-inset-top)); gap: 4px; }
+  .playing:has(.stadium) .topbar { padding-block: 5px; }
+  .stage.stadium { padding-top: 54px; gap: 4px; }
   .stadium .scoreboard li { padding-block: 1px; }
   .stadium .scoreboard:has(li) { gap: 2px; }
 }

@@ -37,7 +37,7 @@ button svg, label svg { stroke-width: 2.6; flex-shrink: 0; }
   top: 0;
   left: 0;
   right: 0;
-  padding: max(21px, env(safe-area-inset-top)) 2.25vw 16px;
+  padding: 21px 2.25vw 16px;
   pointer-events: none;
   z-index: 20;
   display: flex;
@@ -160,7 +160,7 @@ button svg, label svg { stroke-width: 2.6; flex-shrink: 0; }
 .game-info svg { color: #ffe050; stroke-width: 2.6; }
 .toast {
   position: fixed;
-  bottom: max(20px, env(safe-area-inset-bottom));
+  bottom: calc(20px + var(--safe-bottom));
   left: 50%;
   translate: -50% 0;
   padding: 10px 22px;
@@ -188,7 +188,7 @@ dialog {
 }
 dialog::backdrop { background: #100637bf; backdrop-filter: blur(5px); }
 body:has(dialog[open]) { overflow: hidden; }
-.dialog-audio { position: fixed; top: max(21px, env(safe-area-inset-top)); right: 2.25vw; z-index: 1; }
+.dialog-audio { position: fixed; z-index: 1; }
 .zoom-content .clock { margin-bottom: 14px; color: white; }
 .dialog-body { display: grid; gap: 21px; justify-items: center; text-align: center; padding: 32px 26px; }
 .dialog-body :is(h1, h2) { font: 34px/1.1 var(--display); }
@@ -225,8 +225,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .home-center { margin-top: max(76px, calc(clamp(285px, 40svh, 415px) * .86 - min(34vw, 150px))); width: min(100%, 390px); gap: 20px; }
   .home-panel { padding: 22px 22px 30px; gap: 17px; }
   .game-info { font-size: 14px; gap: 7px; padding: 6px 13px; }
-  .topbar { padding: max(12px, env(safe-area-inset-top)) 15px 12px; }
-  .dialog-audio { top: max(12px, env(safe-area-inset-top)); right: 15px; }
+  .topbar { padding: 12px 15px; }
   .round-button { width: 43px; height: 43px; }
   .round-button svg { width: 22px; }
   .connection { font-size: 14px; }

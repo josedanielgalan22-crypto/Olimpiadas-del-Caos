@@ -5,10 +5,12 @@ import { motion } from "framer-motion";
 import { Logo } from "../components/Logo.js";
 import { BestiaryButton } from "../components/Bestiary.js";
 import { TeamField } from "../components/ui.js";
-import { send, useReady } from "../store/gameStore.js";
+import { send, useGame, useReady } from "../store/gameStore.js";
 import { unlockAudio } from "../services/tts.js";
 
 export function Home() {
+  // El navegador puede indicar conexión incluso cuando el estadio es inaccesible.
+  const offline = useGame(s => s.status === "offline");
   const [name, setName] = useState("");
   const [teamName, setTeamName] = useState("");
   const [joining, setJoining] = useState(false);
@@ -29,7 +31,10 @@ export function Home() {
       <Logo/>
     </motion.h1>
     <div className="home-center">
-      <form className="panel home-panel" onSubmit={submit}>
+      {offline ? <section role="status" className="panel home-panel offline">
+        <p>Sin conexión — vuelve a conectarte para entrar al estadio</p>
+        <button className="button gold" onClick={() => window.location.reload()}>Reintentar</button>
+      </section> : <form className="panel home-panel" onSubmit={submit}>
         <label className="field">
           Tu nombre
           <span><UserRound/><input value={name} onChange={e => setName(e.target.value)}
@@ -50,7 +55,7 @@ export function Home() {
           <div className="divider">o</div>
           <button className="button purple" type="button" onClick={() => setJoining(true)}><LogIn/>Unirse a Sala</button>
         </>}
-      </form>
+      </form>}
       <BestiaryButton/>
       <div className="game-info">
         <UsersRound size={20}/>2–6 jugadores<i/><Flag size={19}/>4 carreras
