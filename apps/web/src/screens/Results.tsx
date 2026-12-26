@@ -1,7 +1,8 @@
 import { motion } from "framer-motion";
 import { Dices, RotateCcw, Trophy } from "lucide-react";
 import { tournamentConfig, uiTheme, type LobbyPlayer, type TournamentStats } from "@olimpiadas/shared";
-import { Avatar, Banner, Timer } from "../components/ui.js";
+import { Avatar, Banner, PlayerTitle, Timer } from "../components/ui.js";
+import { AchievementBanner } from "../components/AchievementBanner.js";
 import { Confetti, TournamentAwards } from "../components/TournamentAwards.js";
 import { DiceRoller } from "../components/DiceRoller.js";
 import { EmoteBar } from "../components/Reactions.js";
@@ -28,6 +29,7 @@ function Winners({ order, players, result }: { order: string[]; players: LobbyPl
       return <li key={id} style={{ animationDelay: .12 * (2 - rank) + "s" }}>
         <Avatar player={player}/>
         <strong title={playerLabel(player)}>{playerLabel(player)}</strong>
+        {!result && <PlayerTitle player={player}/>}
         <div><span>{medals[rank]}</span>{score} {score === 1 ? "pt" : "pts"}</div>
       </li>;
     })}
@@ -74,6 +76,7 @@ export function RaceResults({ room }: { room: RoomAt<"RACE_RESULTS"> }) {
     <Banner tag={"Carrera " + result.raceNumber + " de 4"} title="Resultados de carrera"/>
     <Winners order={order} players={room.players} result={result}/>
     <EmoteBar players={room.players}/>
+    <AchievementBanner/>
     <div className="panel results-panel">
       <table>
         <thead><tr><th>Atleta</th><th>Puesto</th><th>⭐ Casillas</th><th>Poderes</th><th>Total</th></tr></thead>
@@ -110,12 +113,13 @@ export function TournamentPodium({ room }: { room: RoomAt<"TOURNAMENT_PODIUM"> }
     <Banner tag="Olimpiadas del Caos" title="Podio final"/>
     <Winners order={podium} players={room.players}/>
     <EmoteBar players={room.players}/>
+    <AchievementBanner/>
     <TournamentAwards room={room}/>
     <div className="panel results-panel">
       <table>
         <thead><tr><th>Clasificación</th>{raceResults.map(r => <th key={r.raceNumber}>C{r.raceNumber}</th>)}<th>Total</th></tr></thead>
         <tbody>{ranking.map((p, i) => <tr key={p.playerId}>
-          <th>{medals[i] ?? (i + 1) + "º"} {playerLabel(p)}</th>
+          <th>{medals[i] ?? (i + 1) + "º"} {playerLabel(p)}<PlayerTitle player={p}/></th>
           {raceResults.map(r => <td key={r.raceNumber}>{r.points[p.playerId]}</td>)}
           <td>{p.totalPoints}</td>
         </tr>)}</tbody>

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AudioButton, Modal, RoomCode, useTimeLeft } from "./components/ui.js";
 import { Home } from "./screens/Home.js";
 import { InstallApp } from "./components/InstallApp.js";
+import { AchievementBanner } from "./components/AchievementBanner.js";
 import { useInstall } from "./services/pwa.js";
 import { Lobby } from "./screens/Lobby.js";
 import { Order } from "./screens/Order.js";
@@ -120,11 +121,13 @@ export function App() {
   const phase = room?.phase;
   useEffect(() => { scrollForGame(window, { top: 0, left: 0 }); }, [phase]);
   const unlock = phase === "LOBBY" ? unlockAudio : unlockSounds;
-  return <div className={room ? "app playing" : "app"} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
+  return <div className={room ? "app playing" : "app"} onPointerDownCapture={unlock}
+    onClickCapture={unlock} onKeyDownCapture={unlock}>
     <div className="scene" aria-hidden/>
     <Toolbar key={room?.roomCode} room={room}/>
     <Screen key={phase === "RACE_RESULTS" ? "RACE_ACTIVE" : phase} room={room}/>
     <Toast/>
+    {(!phase || phase === "LOBBY" || phase === "MATCH_ABORTED") && <AchievementBanner/>}
     {warning && warning.pausedAt === undefined && <Warning until={warning.until}/>}
   </div>;
 }

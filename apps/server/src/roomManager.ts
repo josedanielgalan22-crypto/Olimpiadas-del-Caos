@@ -4,7 +4,7 @@ import {
   type TournamentAction, type TournamentState, type Transition,
 } from "@olimpiadas/engine";
 import {
-  allowsEmotes, emoteCooldownMs, teamNameSchema, tournamentConfig,
+  allowsEmotes, emoteCooldownMs, playerTitleSchema, sprintIndex, teamNameSchema, tournamentConfig,
   type Emote, type LobbyPlayer, type MatchSettings, type ServerEvent, type TournamentStats,
 } from "@olimpiadas/shared";
 import { botAction, makeBot } from "./bots.js";
@@ -20,6 +20,7 @@ export interface Connection {
 interface Seat {
   player: LobbyPlayer;
   lastEmoteAt?: number;
+  emotesSent?: number;
   sessionToken?: string;
   connection: Connection | null;
 }
@@ -33,6 +34,8 @@ interface Room {
   game: TournamentState | null;
   aborted: boolean;
   stats: TournamentStats;
+  tournamentId?: string;
+  sprintRace?: number;
   lastTurnRoll: Extract<EngineEvent, { type: "TURN_ROLLED" }> | null;
 }
 
@@ -151,6 +154,8 @@ function sync(room: Room, initial?: Seat, recipients: Iterable<Seat> = room.seat
         selfId, ...(initial === seat && { sessionToken: seat.sessionToken, emoteWaitMs: cooldown(seat, Date.now()) }),
         game: visibleGame(room.game, selfId), expiresAt: room.timers.deadline?.expiresAt ?? null,
         serverTime: Date.now(), lastTurnRoll: room.lastTurnRoll, stats: room.stats, totals, awards,
+        tournamentId: room.tournamentId, emotesSent: seat.emotesSent ?? 0,
+        sprintStarted: room.game?.phase === "RACE_ACTIVE" && room.game.race.raceNumber === room.sprintRace,
         settings: room.settings, chaosEndsAt: room.timers.chaosEndsAt,
         afkSecondsRemaining: room.timers.warning(selfId, Date.now()) ?? null,
       },
@@ -181,6 +186,7 @@ export class RoomManager {
   private join(connection: Connection, cmd: Extract<Command, { type: "CREATE_ROOM" | "JOIN_ROOM" }>, now: number) {
     if (this.connections.has(connection)) throw new CommandError("ALREADY_JOINED", "Ya tienes un asiento");
     const teamName = teamNameSchema.parse(cmd.teamName ?? "");
+    const playerTitle = playerTitleSchema.parse(cmd.playerTitle ?? "");
     const room = cmd.type === "CREATE_ROOM" ? this.createRoom() : this.rooms.get(cmd.roomCode);
     if (room && !room.game && cmd.type === "JOIN_ROOM") this.expire(room, now);
     if (!room || !this.rooms.has(room.code)) throw new CommandError("ROOM_NOT_FOUND", "Sala inexistente");
@@ -188,6 +194,7 @@ export class RoomManager {
     if (room.seats.size >= tournamentConfig.maxPlayers) throw new CommandError("ROOM_FULL", "La sala está llena");
     const player: LobbyPlayer = {
       ...(teamName && { teamName }),
+      ...(playerTitle && { playerTitle }),
       playerId: randomUUID(), name: cmd.playerName, avatarId: cmd.avatarId, colorId: cmd.colorId,
       connected: true, isHost: !room.seats.size, lastInteractionAt: now, totalPoints: 0,
     };
@@ -249,6 +256,7 @@ export class RoomManager {
       if (wasWarned) connection.send({ type: "AFK_CLEARED" });
       if (cmd.type === "SEND_EMOTE") {
         seat.lastEmoteAt = now;
+        seat.emotesSent = (seat.emotesSent ?? 0) + 1;
         broadcast(room, { type: "EMOTE", playerId, emote: cmd.emote });
       }
       return;
@@ -277,6 +285,14 @@ export class RoomManager {
         this.interact(room, seat, now);
         return sync(room);
       }
+      case "UPDATE_PLAYER_TITLE": {
+        if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo puedes cambiar en el lobby");
+        const title = playerTitleSchema.parse(cmd.playerTitle);
+        if (title) seat.player.playerTitle = title;
+        else delete seat.player.playerTitle;
+        this.interact(room, seat, now);
+        return sync(room);
+      }
       case "UPDATE_TEAM_NAME": {
         if (before || room.aborted) throw new CommandError("INVALID_PHASE", "Solo puedes cambiar en el lobby");
         const teamName = teamNameSchema.parse(cmd.teamName);
@@ -297,6 +313,9 @@ export class RoomManager {
           throw new CommandError("NOT_ENOUGH_PLAYERS", "Se necesitan al menos dos jugadores conectados");
         }
         const lobby = createTournament([...room.seats.keys()], playerId, room.settings);
+        room.tournamentId = randomUUID();
+        delete room.sprintRace;
+        for (const participant of room.seats.values()) participant.emotesSent = 0;
         this.interact(room, seat, now);
         return this.commit(room, transition(lobby, { type: cmd.type, playerId }, room.rng, now), null, now);
       }
@@ -345,7 +364,12 @@ export class RoomManager {
     const before = room.game;
     room.game = result.state;
     const race = room.game.phase === "RACE_ACTIVE" ? room.game.race : room.game.raceResults.at(-1)?.race;
-    if (race && result.animationSteps.length) recordStats(room.stats, race, result.animationSteps);
+    if (race && result.animationSteps.length) {
+      recordStats(room.stats, race, result.animationSteps);
+      if (result.animationSteps.some(s => s.kind === "RUNNER_MOVED" && (s.toTile ?? 0) >= sprintIndex)) {
+        room.sprintRace = race.raceNumber;
+      }
+    }
     room.timers.transition(before, room.game, action, now, result.animationSteps,
       id => room.seats.get(id)?.player.isBot ? room.rng.randomInt(800, 1200) : undefined);
     // El motor valida también expiresAt. La vista privada y la reanudación deben usar el mismo reloj.

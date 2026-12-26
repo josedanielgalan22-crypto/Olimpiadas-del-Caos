@@ -2,6 +2,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { ChevronDown, Dices, PersonStanding, Radio, ScrollText, Zap } from "lucide-react";
 import { boardFor, chaosEvents, tournamentConfig, uiTheme, type AnimationStep } from "@olimpiadas/shared";
+import { AchievementBanner } from "../components/AchievementBanner.js";
 import { ChaosWheel } from "../components/ChaosWheel.js";
 import { BoardTrackS, playerColor } from "../components/BoardTrackS.js";
 import { DiceRoller } from "../components/DiceRoller.js";
@@ -62,6 +63,7 @@ function TurnBar({ room }: { room: RoomAt<"RACE_ACTIVE"> }) {
 
 export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_RESULTS"> }) {
   const playback = useGame(s => s.playback);
+  const sprint = useGame(s => s.sprint);
   const { powerNotice, rolling } = playback;
   const step = playback.step ?? powerNotice;
   if (room.phase === "RACE_RESULTS" && !step && !playback.toasts.length) return <RaceResults room={room}/>;
@@ -76,7 +78,9 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
   return <main className="stage stadium" data-circuit={race.boardId}>
     <header className="live-heading">
       <div><Radio size={16}/> Carrera {race.raceNumber} / {tournamentConfig.races.length}</div>
-      <h1 className="heading">{board.name}</h1>
+      <h1 className={sprint ? "heading sprint" : "heading"} aria-live="polite">
+        {sprint ? "¡RECTA FINAL!" : board.name}
+      </h1>
       <small>🥇 {config.points.first} pts　🥈 {config.points.second} {config.points.second === 1 ? "pt" : "pts"}</small>
     </header>
     <div className="broadcast">
@@ -110,6 +114,7 @@ export function Stadium({ room }: { room: RoomAt<"RACE_ACTIVE"> | RoomAt<"RACE_R
           </motion.li>;
         })}
       </ol>
+      {room.phase === "RACE_ACTIVE" && <AchievementBanner/>}
       {powerNotice && <PowerNotice key={powerNotice.stepId} step={powerNotice}
         actor={powerNotice.actorLabel ?? playerLabel(room.players.find(p => p.playerId === powerNotice.actorPlayerId))}/>}
     </div>

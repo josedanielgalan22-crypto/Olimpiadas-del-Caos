@@ -21,6 +21,7 @@ export interface RaceState {
   roundPending: string[];
   chaosEnabled: boolean;
   chaosEvent?: ChaosEvent;
+  winnerChaosEvent?: ChaosEvent;
   lastGlobalBaseRoll: number | null;
   lastGlobalFinalMove: number | null;
   isExtraTurn: boolean;
@@ -118,6 +119,8 @@ export function applyMovements(race: RaceState, movements: readonly Movement[]):
     runner.position = board.finishIndex;
     runner.finished = true;
     runner.finishRank = ++rank;
+    // La alerta puede caducar antes de que llegue el segundo corredor.
+    if (rank === 1 && race.chaosEvent) race.winnerChaosEvent = race.chaosEvent;
   }
 }
 

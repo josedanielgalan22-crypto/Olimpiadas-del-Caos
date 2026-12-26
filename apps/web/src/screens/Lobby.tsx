@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Check, Crown, Play, UsersRound, X } from "lucide-react";
 import { AddBot, MatchOptions } from "../components/MatchOptions.js";
-import { BestiaryButton } from "../components/Bestiary.js";
+import { CollectionButtons } from "../components/Medallero.js";
 import { uiTheme } from "@olimpiadas/shared";
-import { Avatar, Banner, TeamField } from "../components/ui.js";
+import { Avatar, Banner, PlayerTitle, TeamField } from "../components/ui.js";
 import { send, useReady } from "../store/gameStore.js";
 import { playerLabel, type Room } from "../store/room.js";
 
@@ -18,7 +18,7 @@ export function Lobby({ room: { self, players, settings } }: { room: Room }) {
     send({ type: "UPDATE_COSMETICS", avatarId, colorId });
   }
   return <main className="stage narrow">
-    <Banner tag="Antes de competir" title="Sala de espera"><BestiaryButton/></Banner>
+    <Banner tag="Antes de competir" title="Sala de espera"><CollectionButtons/></Banner>
     <section className="panel lobby-panel">
       <div className="lobby-columns">
         <div>
@@ -28,6 +28,7 @@ export function Lobby({ room: { self, players, settings } }: { room: Room }) {
               <Avatar player={p}/>
               <div className="min-w-0 flex-1">
                 <strong className="block break-words">{playerLabel(p)}</strong>
+                <PlayerTitle player={p}/>
                 <small>{p.isBot ? "🤖 " + p.personality : p.connected ? (p.playerId === self.playerId ? "Tú" : "En línea") : "Desconectado"}</small>
               </div>
               {p.isHost && <Crown aria-label="Anfitrión" color="#91540c" fill="#ffcf24"/>}

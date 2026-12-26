@@ -1,4 +1,5 @@
 import type { Emote } from "@olimpiadas/shared";
+import { music } from "./music.js";
 
 // Un único contexto para toda la sala. Solo se crea durante un gesto del usuario.
 let context: AudioContext | undefined;
@@ -11,10 +12,13 @@ export function setSoundMuted(value: boolean) {
 }
 
 export function unlockSounds() {
-  if (typeof window === "undefined" || !window.AudioContext) return;
+  if (typeof window === "undefined") return;
+  const Audio = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Audio) return;
   try {
-    context ??= new window.AudioContext();
-    if (context.state === "suspended") void context.resume().catch(() => {});
+    context ??= new Audio();
+    music.attach(context);
+    if (context.state !== "running") void context.resume().catch(() => {});
   } catch { /* La partida también funciona con el audio bloqueado. */ }
 }
 
@@ -73,6 +77,7 @@ const reactionSounds: Record<Emote, () => void> = {
 };
 
 export type SoundCue =
+  | { type: "sprint" | "achievement" }
   | { type: "emote"; emote: Emote }
   | { type: "spin"; duration: number }
   | { type: "result"; values: number[] }
@@ -83,6 +88,15 @@ export type SoundCue =
 export function playCue(cue: SoundCue) {
   if (muted || context?.state !== "running") return;
   switch (cue.type) {
+    case "sprint":
+      music.duck(.32);
+      tone(740, .048, .11, 0, 932, "triangle");
+      tone(1109, .044, .24, .12, 1245, "triangle");
+      break;
+    case "achievement":
+      music.duck(.5);
+      [554, 831, 1047, 1397].forEach((hz, i) => tone(hz, .047, .32, i * .074));
+      break;
     case "emote": reactionSounds[cue.emote](); break;
     case "chaos":
       for (let i = 0; i < 3; i++) {
@@ -97,6 +111,7 @@ export function playCue(cue: SoundCue) {
     case "result":
       tone(280, .06, .09, 0, 110);
       if (cue.values.includes(6)) {
+        music.duck(.34);
         [659, 831, 988, 1319].forEach((hz, i) => tone(hz, .06, .18, i * .055, hz * 1.01, "triangle"));
       }
       if (cue.values.includes(1)) {
@@ -109,7 +124,7 @@ export function playCue(cue: SoundCue) {
       tone(pitch, .048, .073, 0, pitch * 1.65);
       break;
     }
-    case "bomb": noiseBurst(.4, .11); tone(155, .16, .43, 0, 36, "triangle"); break;
+    case "bomb": music.duck(.55); noiseBurst(.4, .11); tone(155, .16, .43, 0, 36, "triangle"); break;
     case "return": tone(1470, .057, .61, 0, 94); break;
     case "swap":
       tone(135, .055, .39, 0, 1800, "triangle");
@@ -132,6 +147,7 @@ export function playCue(cue: SoundCue) {
       tone(225, .03, .31, .06, 1700);
       break;
     case "victory":
+      music.duck(1.3);
       [392, 587, 784, 988, 1175, 1568].forEach((hz, i) => {
         tone(hz, .069, i < 4 ? .225 : .75, i * .116, hz, "triangle");
         tone(hz / 2, .039, .4, i * .116);
@@ -147,6 +163,7 @@ export function playIntro() {
 }
 
 export function playPower() {
+  if (!muted && context?.state === "running") music.duck(.42);
   tone(320, .05, .035);
   tone(880, .075, .52);
   tone(1760, .018, .27, .008);

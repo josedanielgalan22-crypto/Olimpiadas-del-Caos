@@ -1,0 +1,126 @@
+.dialog-audio, .collections { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.round-button[aria-pressed=false] { color: #ddd2ff; background: #26154b; }
+.music-button[aria-pressed=false]::after {
+  content: ""; position: absolute; width: 26px; height: 2px; background: currentColor;
+  transform: rotate(45deg); box-shadow: 0 2px #26154b;
+}
+.home-center > .collections { margin-bottom: -6px; }
+.collections .album-button:last-of-type { background: #ffd941; color: var(--ink); border-color: #ffed8b; }
+.collections .album-button:last-of-type:hover { background: #ffea81; }
+.player-title {
+  display: block; width: fit-content; max-width: 100%; padding: 2px 7px; margin: 3px auto;
+  font: 900 12px/1.16 "Nunito Variable", sans-serif; text-align: center;
+  background: #ffdf71; color: #4a286c; border-radius: 9px; overflow-wrap: anywhere;
+}
+.player-row .player-title, .results-panel .player-title { margin-left: 0; }
+.intro-owner .player-title { background: #6540a4; color: white; }
+.live-heading .sprint { color: #ffe15a; text-shadow: 0 3px #8f2d50, 0 0 14px #ff5f36; }
+dialog.medallero { width: min(940px, 96vw); line-height: 1.25; text-align: left; }
+.medallero button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: #553591;
+  border-radius: 20px; font-size: 15px; font-weight: 900; min-height: 38px; padding: 5px 13px;
+}
+.medallero button:hover { background: #7653ba; }
+.medallero button[aria-pressed=true] { color: #32195b; background: #ffda32; opacity: 1; }
+.medal-header {
+  position: sticky; top: 0; z-index: 1;
+  background: linear-gradient(115deg,#291356,#462488);
+  padding: 16px 24px; display: grid; align-items: center; gap: 8px; grid-template-columns: 1fr 40px;
+  box-shadow: 0 4px 12px #16053750;
+}
+.medal-header h2 { font: 32px var(--display); }
+.medal-header button { padding: 0; height: 40px; }
+.medal-header > div { grid-column: 1/-1; display: flex; gap: 12px; align-items: center; color: #ffe46d; font-size: 15px; }
+.medal-header progress { overflow: hidden; border-radius: 9px; min-width: 0; flex: 1; height: 11px; background: #1b1044; }
+.medal-header progress::-webkit-progress-bar { background: #1b1044; }
+.medal-header progress::-webkit-progress-value { background: linear-gradient(90deg, #ffae26, #ffe16c); }
+.medal-header progress::-moz-progress-bar { background: #ffda32; }
+.medal-content { padding: 20px 24px 26px; display: grid; gap: 18px; grid-template-columns: minmax(0,1fr); }
+.career-stats { display: grid; grid-template-columns: repeat(8,1fr); gap: 5px; }
+.career-stats div { display: flex; flex-direction: column-reverse; text-align: center; border-radius: 13px; padding: 9px 2px; background: #17093788; }
+.career-stats dt { font-size: 14px; color: #ddd0ff; font-weight: 800; }
+.career-stats dd { font: 23px var(--display); overflow-wrap: anywhere; }
+.medallero h3 { font: 22px/1.12 var(--display); }
+.title-selection h3 { margin-bottom: 10px; }
+.title-selection h3 span { color: #ffdf55; }
+.medal-content nav, .title-selection > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.medal-content nav { border-top: 1px solid #9777d477; padding-top: 16px; }
+.medal-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%, 340px),1fr)); }
+.medal-list li {
+  border-radius: 17px; padding: 15px; display: grid; gap: 13px; grid-template-columns: 46px 1fr;
+  background: #432b76; border: 2px solid #7356a4;
+}
+.medal-list li > span, .achievement-banner > span {
+  display: grid; place-items: center; font-size: 26px; width: 46px; height: 46px;
+  background: #fff3be; border: 2px solid #ffbd24; border-radius: 50%;
+}
+.medal-list .locked > span { filter: grayscale(1); opacity: .7; }
+.medal-list p { font-size: 15px; margin: 5px 0; }
+.medal-list strong { display: flex; align-items: center; gap: 5px; font-size: 14px; color: #d3bfff; }
+.medal-list .earned { border-color: #ffdb51; background: linear-gradient(120deg, #522995, #2b165a); }
+.medal-list .earned strong { color: #ffe565; }
+.medal-list footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.medal-list time { font-size: 13px; }
+.medal-list button { background: #723ee8; }
+.medal-empty { text-align: center; margin-bottom: 30px; color: #ffe579; }
+.achievement-banner {
+  pointer-events: none; position: fixed; z-index: 18; margin: auto;
+  inset: auto var(--safe-right) calc(var(--safe-bottom) + 12px) var(--safe-left);
+  width: min(370px, 100vw - var(--safe-left) - var(--safe-right) - 24px);
+  display: flex; gap: 13px; align-items: center; padding: 10px 15px; text-align: left;
+  border-radius: 19px; border: 2px solid #ffdf5f; color: white; line-height: 1.12;
+  background: linear-gradient(115deg, #503597, #220f4e); box-shadow: 0 4px #18082e, 0 8px 26px #15063070;
+}
+.achievement-banner small { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: #ffe266; }
+.achievement-banner strong { display: block; font: 21px/1.1 var(--display); }
+.achievement-banner p { font-size: 14px; color: #ffec92; }
+.stage .achievement-banner { position: relative; inset: auto; margin: 0 auto; z-index: 1; padding-block: 4px; }
+.app > .achievement-banner { left: auto; right: calc(16px + var(--safe-right)); }
+.score-zone:has(.achievement-banner) .scoreboard { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .achievement-banner { animation: trophy-in .28s ease-out; }
+  .live-heading .sprint { animation: trophy-in .25s ease-out; }
+  @keyframes trophy-in { from { opacity: 0; transform: translateY(6px) scale(.95); } }
+}
+@media (min-width: 901px) and (max-height: 870px) {
+  .stage.race-intro:has(.intro-card:nth-child(5)) {
+    --gap: 11px; padding-block: 16px;
+  }
+}
+@media (max-width: 1000px) {
+  .collections { gap: 6px; }
+  .collections .album-button { font-size: 16px; padding: 9px 10px; gap: 5px; white-space: nowrap; }
+  .career-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .app > .achievement-banner { left: var(--safe-left); right: var(--safe-right); }
+  .app:has(.home) > .achievement-banner { top: calc(64px + var(--safe-top)); bottom: auto; }
+  .topbar nav { gap: 6px; }
+  .player-title { font-size: 11px; padding: 2px 5px; }
+  .intro-owner .player-title { display: inline-block; margin: 0 0 0 3px; padding-block: 1px; }
+  .medal-header { padding: 9px 12px; }
+  .medal-header h2 { font-size: 23px; }
+  .medal-content { padding: 12px 10px 16px; gap: 12px; }
+  .medal-header > div { font-size: 13px; }
+  .career-stats div { padding: 5px 0; }
+  .career-stats dd { font-size: 19px; }
+  .career-stats dt { font-size: 12px; }
+  .medal-content nav, .title-selection > div { gap: 4px; }
+  .medal-content nav { padding-top: 12px; }
+  .medal-content button { font-size: 13px; padding-inline: 8px; }
+  .medallero h3 { font-size: 19px; }
+  .medal-list li { padding: 10px 8px; grid-template-columns: 37px 1fr; gap: 8px; }
+  .medal-list li > span { width: 37px; height: 37px; font-size: 22px; }
+  .medal-list p { font-size: 14px; }
+}
+@media (max-width: 415px) {
+  .topbar nav .round-button { width: 39px; height: 39px; }
+  .topbar .room-code { padding-inline: 9px; gap: 6px; }
+  .topbar .room-code strong { font-size: 22px; }
+  .topbar .connection { font-size: 13px; padding-inline: 9px; }
+  .topbar:has(.install-app) .connection { display: none; }
+}
+@media (max-width: 415px) and (max-height: 670px) {
+  .home { padding-bottom: 10px; }
+  .home-center { margin-top: 14px; gap: 14px; }
+}

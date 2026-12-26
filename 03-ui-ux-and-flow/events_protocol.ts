@@ -35,6 +35,7 @@ export interface LobbyPlayer {
   playerId: string;
   name: string;
   teamName?: string;
+  playerTitle?: string;
   isHost: boolean;
   avatarId: string;
   colorId: string;
@@ -95,8 +96,9 @@ export type ClientCommand =
   | { type: "ADD_BOT"; personality: BotPersonality }
   | { type: "REMOVE_BOT"; botId: string }
   | ({ type: "SET_MATCH_SETTINGS" } & MatchSettings)
-  | { type: "CREATE_ROOM"; playerName: string; teamName?: string; avatarId: string; colorId: string }
-  | { type: "JOIN_ROOM"; roomCode: string; playerName: string; teamName?: string; avatarId: string; colorId: string }
+  | { type: "CREATE_ROOM"; playerName: string; teamName?: string; playerTitle?: string; avatarId: string; colorId: string }
+  | { type: "JOIN_ROOM"; roomCode: string; playerName: string; teamName?: string; playerTitle?: string; avatarId: string; colorId: string }
+  | { type: "UPDATE_PLAYER_TITLE"; playerTitle: string }
   | { type: "UPDATE_TEAM_NAME"; teamName: string }
   | { type: "UPDATE_COSMETICS"; avatarId: string; colorId: string }
   | { type: "START_MATCH" } // Solo host, requiere >= 2 jugadores

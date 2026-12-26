@@ -5,6 +5,14 @@ import {
 } from "../src/index.js";
 import { sequence, track } from "./helpers.js";
 
+test("guarda la alerta del primer cruce y no la del segundo", () => {
+  const first = moveRunners({ ...track(), chaosEvent: "WIND" }, [{ playerId: "a", toTile: 31 }]);
+  const second = moveRunners({ ...first, chaosEvent: undefined }, [{ playerId: "c", toTile: 30 }]);
+  expect(second.winnerChaosEvent).toBe("WIND");
+  const calm = moveRunners(track(), [{ playerId: "a", toTile: 30 }]);
+  expect(moveRunners({ ...calm, chaosEvent: "WET" }, [{ playerId: "b", toTile: 30 }]).winnerChaosEvent).toBeUndefined();
+});
+
 test("las 29 casillas interiores del circuito Clásico son normales", () => {
   const race = track("board_normal");
   for (let distance = 1; distance < 30; distance++) {

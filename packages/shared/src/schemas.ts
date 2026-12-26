@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { playerTitleSchema } from "./progression.js";
 import themeData from "../../../03-ui-ux-and-flow/ui_theme.json" with { type: "json" };
 import type { AnimationFxId, AthleteDefinition } from "./types.js";
 
@@ -12,6 +13,7 @@ export const teamNameSchema = z.string().trim().max(teamNameLimit).regex(/^[^\p{
 export const playerProfileSchema = z.object({
   playerName: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]+$/u),
   teamName: teamNameSchema.optional(),
+  playerTitle: playerTitleSchema.optional(),
 });
 
 export const tournamentSchema = z.strictObject({

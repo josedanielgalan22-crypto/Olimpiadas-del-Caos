@@ -7,8 +7,10 @@ import { AnimationQueue, idlePlayback, type Playback } from "../services/animati
 import { announceAthlete, cancelSpeech, unlockAudio } from "../services/tts.js";
 import { playCue, playIntro, playPower, setSoundMuted, silenceSounds } from "../services/audio.js";
 import { observeActivity } from "../services/activity.js";
+import { music, readMute, saveMute } from "../services/music.js";
 import { isPassive, playerLabel, readRoom, type EventOf, type Room } from "./room.js";
 import { readSession, saveSession } from "./session.js";
+import { syncProgress } from "./progress.js";
 import { beginCooldown, resetReactions, showReaction } from "./reactions.js";
 
 type Receipt = { ok: true } | { ok: false; code: string };
@@ -21,6 +23,8 @@ interface State {
   status: "connecting" | "ready" | "offline";
   pending: ClientCommand["type"] | null;
   muted: boolean;
+  musicMuted: boolean;
+  sprint: boolean;
   notice: { text: string } | null;
   room: Room | null;
   order: EventOf<"ORDER_ROLL_PROMPT"> | null;
@@ -40,13 +44,22 @@ const empty = {
 };
 
 export const useGame = create<State>(() => ({
-  ...empty, status: "connecting", muted: !tournamentConfig.revealConfig.ttsEnabledByDefault, notice: null,
+  ...empty, status: "connecting", muted: readMute("effects", !tournamentConfig.revealConfig.ttsEnabledByDefault),
+  musicMuted: readMute("music"), sprint: false, notice: null,
 }));
 
 const { getState: get, setState: set } = useGame;
 setSoundMuted(get().muted);
+music.setMuted(get().musicMuted);
 useGame.subscribe((now, before) => {
-  if (now.muted !== before.muted) setSoundMuted(now.muted);
+  if (now.muted !== before.muted) {
+    setSoundMuted(now.muted);
+    saveMute("effects", now.muted);
+  }
+  if (now.musicMuted !== before.musicMuted) {
+    music.setMuted(now.musicMuted);
+    saveMute("music", now.musicMuted);
+  }
 });
 const animations = new AnimationQueue(playback => set({ playback }), () => {
   if (!get().muted) playPower();
@@ -94,6 +107,10 @@ function narrateCard() {
   if (athlete) announceAthlete(athlete, [room?.roomCode, card.draftNumber, card.cardIndex, card.athleteId].join("."));
 }
 
+export function toggleMusic() {
+  set({ musicMuted: !get().musicMuted });
+}
+
 export function toggleMute() {
   const muted = !get().muted;
   set({ muted });
@@ -116,6 +133,7 @@ function resetSession(message?: string) {
 
 function sync(event: EventOf<"ROOM_STATE_SYNC">) {
   const { room, sessionToken } = readRoom(event);
+  syncProgress(room);
   if (sessionToken) {
     stopFeedback();
     const { emoteWaitMs } = event.payload as { emoteWaitMs?: number };
@@ -169,6 +187,11 @@ export function receive(event: ServerEvent) {
     case "EMOTE":
       if (room && allowsEmotes(room.phase) && room.players.some(p => p.playerId === event.playerId)) {
         showReaction(event);
+        if (room.self.playerId === event.playerId) {
+          const updated = { ...room, emotesSent: (room.emotesSent ?? 0) + 1 };
+          syncProgress(updated);
+          set({ room: updated });
+        }
       }
       break;
     case "ANIMATION_BATCH":

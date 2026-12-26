@@ -1,4 +1,4 @@
-import { athletes, circuits, emotes, personalities, playerProfileSchema, teamNameSchema, uiTheme, type ClientCommand } from "@olimpiadas/shared";
+import { athletes, circuits, emotes, personalities, playerProfileSchema, playerTitleSchema, teamNameSchema, uiTheme, type ClientCommand } from "@olimpiadas/shared";
 import { z } from "zod";
 
 const cosmetics = {
@@ -18,6 +18,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("CREATE_ROOM"), ...playerProfileSchema.shape, ...cosmetics }),
   z.strictObject({ type: z.literal("JOIN_ROOM"), roomCode, ...playerProfileSchema.shape, ...cosmetics }),
   z.strictObject({ type: z.literal("UPDATE_TEAM_NAME"), teamName: teamNameSchema }),
+  z.strictObject({ type: z.literal("UPDATE_PLAYER_TITLE"), playerTitle: playerTitleSchema }),
   z.strictObject({ type: z.literal("UPDATE_COSMETICS"), ...cosmetics }),
   z.strictObject({ type: z.literal("ADD_BOT"), personality: z.enum(personalities) }),
   z.strictObject({ type: z.literal("REMOVE_BOT"), botId: z.uuid() }),

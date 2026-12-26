@@ -6,6 +6,8 @@ import { allBoardsSchema, catalogSchema, circuits, themeSchema, tournamentSchema
 
 export const tournamentConfig = tournamentSchema.parse(tournamentData);
 export const { boards: allBoards } = allBoardsSchema.parse(boardsData);
+export const finishIndex = allBoards[0]!.finishIndex;
+export const sprintIndex = finishIndex - 6;
 // La rotación original sigue disponible para consumidores del torneo clásico.
 export const boards = allBoards.filter(b => tournamentConfig.races.some(r => r.boardId === b.boardId));
 export function boardFor(id: BoardId) {

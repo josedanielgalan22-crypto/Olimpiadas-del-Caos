@@ -3,6 +3,7 @@ import { BookOpen, Search, X, ZoomIn } from "lucide-react";
 import { athletes, uiTheme, type AthleteId } from "@olimpiadas/shared";
 import { Artwork, athleteById } from "./AthleteCard.js";
 import { Modal } from "./ui.js";
+import { recordView } from "../store/progress.js";
 import { powerNames, powerType } from "./PowerNotice.js";
 
 type Category = keyof typeof uiTheme.archetypes;
@@ -59,7 +60,7 @@ export function Bestiary({ close }: { close: () => void }) {
     </div>
     <div className="album-grid">
       {results.map(a => <button className="sticker-button" aria-label={"Ampliar " + a.name}
-        key={a.id} onClick={() => select(a.id)}><Sticker id={a.id}/></button>)}
+        key={a.id} onClick={() => { select(a.id); recordView(a.id); }}><Sticker id={a.id}/></button>)}
       {!results.length && <p role="status">No hay criaturas con esos filtros.</p>}
     </div>
     {selected && <Modal title={athleteById(selected).name} zoom close={() => select(undefined)}>

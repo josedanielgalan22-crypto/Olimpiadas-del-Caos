@@ -117,6 +117,43 @@ function intro() {
   return { a, b };
 }
 
+it("valida títulos del catálogo, permite quitarlos y solo admite cambios propios en el lobby", () => {
+  const command = { type: "UPDATE_PLAYER_TITLE", playerTitle: "Agitador Oficial" } as const;
+  for (const playerTitle of ["a".repeat(29), "<b>Jefe</b>", "Desconocido", null, 3]) {
+    expect(commandSchema.safeParse({ ...command, playerTitle }).success).toBe(false);
+    expect(commandSchema.safeParse({ type: "CREATE_ROOM", playerName: "Ada", ...cosmetics, playerTitle }).success).toBe(false);
+  }
+  const host = new Peer(), guest = new Peer();
+  host.act(commandSchema.parse({ type: "CREATE_ROOM", playerName: "Ada", ...cosmetics, playerTitle: "  Inmortal " }));
+  guest.act({ type: "JOIN_ROOM", playerName: "Bea", roomCode: host.state.roomCode,
+    ...cosmetics, playerTitle: "Aspirante Olímpico" });
+  expect(host.state.players.map(p => p.playerTitle)).toEqual(["Inmortal", "Aspirante Olímpico"]);
+  expect(commandSchema.safeParse({ ...command, playerId: host.id }).success).toBe(false);
+  guest.act(command);
+  expect(host.state.players[1]?.playerTitle).toBe("Agitador Oficial");
+  guest.act({ ...command, playerTitle: "" });
+  expect(host.state.players[1]).not.toHaveProperty("playerTitle");
+  host.act({ type: "START_MATCH" });
+  expect(() => guest.act(command)).toThrow(/lobby/);
+});
+
+it("al reconectar conserva el torneo y solo los emotes propios aceptados", () => {
+  const { a, b } = intro();
+  const command = { type: "SEND_EMOTE", emote: "👏" } as const;
+  const { tournamentId } = a.state.payload as { tournamentId: string };
+  expect(tournamentId).toBeTruthy();
+  a.act(command);
+  a.act(command);
+  b.act(command);
+  tick(3000);
+  b.act(command);
+  rooms.disconnect(a);
+  const back = new Peer();
+  rooms.reconnect(back, b.state.roomCode, a.token);
+  expect(back.state.payload).toMatchObject({ tournamentId, emotesSent: 1 });
+  expect(b.state.payload).toMatchObject({ tournamentId, emotesSent: 2 });
+});
+
 it("acepta solo los seis emotes, sin identidad ni sala del cliente y nunca sin asiento", () => {
   const command = { type: "SEND_EMOTE", emote: "👏" } as const;
   for (const emote of emotes) expect(commandSchema.safeParse({ ...command, emote }).success).toBe(true);
@@ -540,8 +577,10 @@ it("avisa en privado a 45 s, expulsa al host a 60 s incluso tras reconectar y ca
 it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devuelve la revancha al lobby", () => {
   const a = create();
   const b = join(a);
+  b.act({ type: "UPDATE_PLAYER_TITLE", playerTitle: "Rey del Hielo" });
   b.act({ type: "UPDATE_TEAM_NAME", teamName: "Rayo" });
   lineup([a, b]);
+  const { tournamentId } = a.state.payload as { tournamentId: string };
   expect(() => a.act({ type: "REQUEST_REMATCH" })).toThrow();
   rolls.push(...Array.from({ length: 300 }, (_, i) => 6 - i % 4));
   for (let race = 1; race <= 4; race++) {
@@ -551,6 +590,7 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
       const athleteId = player.team.find(id => !player.usedAthleteIds.includes(id))!;
       p.act({ type: "SELECT_RACE_ATHLETE", athleteId });
     }
+    expect(a.state.players[1]?.playerTitle).toBe("Rey del Hielo");
     finishIntro(a);
     expect(a.state.players[1]?.teamName).toBe("Rayo");
     for (let n = 0; n < 100 && a.state.phase === "RACE_ACTIVE"; n++) {
@@ -585,6 +625,8 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
   const recovered = new Peer();
   rooms.reconnect(recovered, a.state.roomCode, b.token);
   expect(recovered.state.payload).toMatchObject({ totals, awards });
+  expect(recovered.state.players[1]?.playerTitle).toBe("Rey del Hielo");
+  expect(recovered.state.payload).toMatchObject({ tournamentId });
   expect(recovered.all("ANIMATION_BATCH")).toHaveLength(0);
   rooms.disconnect(recovered);
   rooms.reconnect(b, a.state.roomCode, b.token);
@@ -596,6 +638,8 @@ it("tramita el torneo completo, pausa AFK en los resultados y en el podio y devu
   expect(b.state.payload).toMatchObject({ stats: {} });
   expect(b.state).toMatchObject({ phase: "LOBBY", players: [{ totalPoints: 0 }, { totalPoints: 0 }] });
   a.act({ type: "START_MATCH" });
+  expect(a.state.payload).not.toMatchObject({ tournamentId });
+  expect(a.state.payload).toMatchObject({ emotesSent: 0 });
   expect(b.state.phase).toBe("DRAFT_1_ORDER_ROLL");
 });
 

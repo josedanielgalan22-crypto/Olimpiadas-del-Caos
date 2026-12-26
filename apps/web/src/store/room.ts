@@ -17,6 +17,7 @@ export type Runner = RunnerState & Pick<RunnerPowerExtension, "isEliminated" | "
 
 export interface Race {
   history?: RaceHistory;
+  winnerChaosEvent?: ChaosEvent;
   roundNumber?: number; chaosEvent?: ChaosEvent;
   raceNumber: number; boardId: BoardId; runners: Runner[];
   activePlayerId: string; isExtraTurn: boolean;
@@ -63,6 +64,9 @@ type Stage =
   | { phase: "TOURNAMENT_PODIUM"; game: TournamentView & { podium: string[] } };
 
 export type Room = Stage & {
+  tournamentId?: string;
+  emotesSent?: number;
+  sprintStarted?: boolean;
   settings?: MatchSettings;
   chaosEndsAt?: number;
   roomCode: string;
@@ -83,7 +87,8 @@ export type RevealRoom = RoomAt<RevealPhase>;
 export function readRoom(event: EventOf<"ROOM_STATE_SYNC">) {
   const { phase, players, roomCode } = event;
   const { selfId, sessionToken, expiresAt, serverTime, game, stats = {}, totals, awards, lastTurnRoll = null,
-    chaosEndsAt = 0, settings } = event.payload as {
+    chaosEndsAt = 0, settings, tournamentId, emotesSent, sprintStarted } = event.payload as {
+    tournamentId?: string; emotesSent?: number; sprintStarted?: boolean;
     settings?: MatchSettings; chaosEndsAt?: number;
     selfId: string; sessionToken?: string; serverTime: number; expiresAt: number | null; game: Stage["game"];
     stats?: TournamentStats; totals?: Room["totals"]; awards?: Room["awards"]; lastTurnRoll?: Room["lastTurnRoll"];
@@ -92,6 +97,7 @@ export function readRoom(event: EventOf<"ROOM_STATE_SYNC">) {
   // Convertir el vencimiento del servidor al reloj local sin asumir que ambos relojes coinciden.
   const deadline = expiresAt === null ? null : Date.now() + expiresAt - serverTime;
   const room = { phase, players, roomCode, self, deadline, game, stats, totals, awards, lastTurnRoll, settings,
+    tournamentId, emotesSent, sprintStarted,
     chaosEndsAt: chaosEndsAt > serverTime ? Date.now() + chaosEndsAt - serverTime : undefined } as Room;
   return { room, sessionToken };
 }

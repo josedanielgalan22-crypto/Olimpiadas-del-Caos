@@ -3,7 +3,8 @@ import { ArrowLeft, CirclePlus, Flag, LogIn, UserRound, UsersRound } from "lucid
 import { uiTheme } from "@olimpiadas/shared";
 import { motion } from "framer-motion";
 import { Logo } from "../components/Logo.js";
-import { BestiaryButton } from "../components/Bestiary.js";
+import { CollectionButtons } from "../components/Medallero.js";
+import { useProgress } from "../store/progress.js";
 import { TeamField } from "../components/ui.js";
 import { send, useGame, useReady } from "../store/gameStore.js";
 import { unlockAudio } from "../services/tts.js";
@@ -21,6 +22,7 @@ export function Home() {
     unlockAudio();
     const { avatars, colors } = uiTheme.lobbyCosmetics;
     const profile = {
+      playerTitle: useProgress.getState().profile.title || undefined,
       playerName: name.trim(), teamName: teamName.trim() || undefined, avatarId: avatars.find(a => a.unlocked)!.id,
       colorId: colors.find(c => c.unlocked)!.id,
     };
@@ -56,7 +58,7 @@ export function Home() {
           <button className="button purple" type="button" onClick={() => setJoining(true)}><LogIn/>Unirse a Sala</button>
         </>}
       </form>}
-      <BestiaryButton/>
+      <CollectionButtons/>
       <div className="game-info">
         <UsersRound size={20}/>2–6 jugadores<i/><Flag size={19}/>4 carreras
       </div>

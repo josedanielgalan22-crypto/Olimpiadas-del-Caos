@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Check, Clock3, Copy, Shield, Volume2, VolumeX } from "lucide-react";
+import { Check, Clock3, Copy, Music, Shield, Volume2, VolumeX } from "lucide-react";
 import { teamNameLimit, uiTheme, type LobbyPlayer } from "@olimpiadas/shared";
-import { notify, toggleMute, useGame } from "../store/gameStore.js";
+import { notify, toggleMusic, toggleMute, useGame } from "../store/gameStore.js";
 
 export function TeamField({ value, onChange }: { value: string; onChange: (name: string) => void }) {
   return <label className="field">
@@ -14,10 +14,17 @@ export function TeamField({ value, onChange }: { value: string; onChange: (name:
 
 export function AudioButton() {
   const muted = useGame(s => s.muted);
-  const title = muted ? "Activar sonido" : "Silenciar";
-  return <button className="round-button" onClick={toggleMute} title={title} aria-label={title}>
-    {muted ? <VolumeX/> : <Volume2/>}
-  </button>;
+  const musicMuted = useGame(s => s.musicMuted);
+  const effects = muted ? "Activar efectos" : "Silenciar efectos";
+  const music = musicMuted ? "Activar música" : "Silenciar música";
+  return <>
+    <button className="round-button music-button" onClick={toggleMusic} title={music} aria-label={music} aria-pressed={!musicMuted}>
+      <Music/>
+    </button>
+    <button className="round-button" onClick={toggleMute} title={effects} aria-label={effects} aria-pressed={!muted}>
+      {muted ? <VolumeX/> : <Volume2/>}
+    </button>
+  </>;
 }
 
 export function Modal({ title, children, close, zoom = false }: {
@@ -40,6 +47,10 @@ export function Modal({ title, children, close, zoom = false }: {
     </motion.div>
     <div className="dialog-audio"><AudioButton/></div>
   </dialog>;
+}
+
+export function PlayerTitle({ player }: { player?: LobbyPlayer }) {
+  return player?.playerTitle ? <span className="player-title">✦ {player.playerTitle}</span> : null;
 }
 
 export function Avatar({ player }: { player: Pick<LobbyPlayer, "avatarId" | "colorId"> }) {
